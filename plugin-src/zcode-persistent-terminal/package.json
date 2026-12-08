@@ -1,0 +1,36 @@
+{
+  "name": "zcode-persistent-terminal",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Persistent PowerShell terminal panel and agent tools for ZCode",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --test-force-exit test/terminal-store.test.ts",
+    "test:smoke": "node test/mcp-smoke.mjs",
+    "check": "npm run typecheck && npm test && npm run build && npm run test:smoke"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/core": "2.4.0",
+    "@modelcontextprotocol/ext-apps": "2.0.4",
+    "@modelcontextprotocol/server": "2.4.0",
+    "node-pty": "1.1.0",
+    "zod": "4.2.0"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
+    "@types/node": "24.10.0",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "node-pty@1.1.0": true
+  }
+}

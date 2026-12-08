@@ -1,0 +1,180 @@
+import { build } from "esbuild";
+import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const sourceRoot = fileURLToPath(new URL("..", import.meta.url));
+const stageRoot = resolve(sourceRoot, "../../plugins/zcode-persistent-terminal");
+const runtimeRoot = join(stageRoot, "runtime");
+const uiRoot = join(stageRoot, "ui");
+const uiBuildRoot = join(sourceRoot, ".build-ui");
+const nodeModules = join(sourceRoot, "node_modules");
+
+await rm(stageRoot, { recursive: true, force: true });
+await rm(uiBuildRoot, { recursive: true, force: true });
+await mkdir(runtimeRoot, { recursive: true });
+await mkdir(uiRoot, { recursive: true });
+await mkdir(uiBuildRoot, { recursive: true });
+
+await build({
+  entryPoints: [join(sourceRoot, "src/server.ts")],
+  outfile: join(runtimeRoot, "server.mjs"),
+  bundle: true,
+  platform: "node",
+  format: "esm",
+  target: "node20",
+  external: ["node-pty"],
+  minify: false,
+  sourcemap: false,
+  logLevel: "info",
+});
+
+await build({
+  entryPoints: [join(sourceRoot, "src/ui.ts")],
+  outdir: uiBuildRoot,
+  entryNames: "app",
+  bundle: true,
+  platform: "browser",
+  format: "iife",
+  target: ["chrome120"],
+  minify: true,
+  sourcemap: false,
+  legalComments: "none",
+  logLevel: "info",
+});
+
+const uiJs = await readFile(join(uiBuildRoot, "app.js"), "utf8");
+const uiCss = await readFile(join(uiBuildRoot, "app.css"), "utf8");
+const panelHtml = `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>持久终端</title>
+  <style>${uiCss.replace(/<\/style/gi, "<\\/style")}</style>
+</head>
+<body>
+  <div id="app">
+    <main class="terminal-app">
+      <header class="toolbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">&gt;_</span>
+          <div class="brand-copy">
+            <strong>持久终端</strong>
+            <span id="session-status" class="session-status">正在连接…</span>
+          </div>
+        </div>
+        <div class="actions">
+          <select id="session-select" aria-label="终端会话" disabled></select>
+          <button id="new-session" type="button" title="新建会话" aria-label="新建会话">＋</button>
+          <button id="clear-screen" type="button" title="清屏">清屏</button>
+          <button id="close-session" type="button" title="关闭会话" disabled>关闭</button>
+        </div>
+      </header>
+      <div id="terminal-container" class="terminal-container" aria-label="持久终端"></div>
+      <div id="error-banner" class="error-banner" role="alert" hidden></div>
+      <div id="loading-overlay" class="loading-overlay">
+        <span class="loading-spinner" aria-hidden="true"></span>
+        <span id="loading-text">正在连接持久终端…</span>
+      </div>
+    </main>
+  </div>
+  <script>${uiJs.replace(/<\/script/gi, "<\\/script")}</script>
+</body>
+</html>
+`;
+
+if (Buffer.byteLength(panelHtml, "utf8") > 4 * 1024 * 1024) {
+  throw new Error("Panel HTML exceeds ZCode's 4 MiB resource limit.");
+}
+await writeFile(join(uiRoot, "panel.html"), panelHtml, "utf8");
+
+const nodePtyTarget = join(runtimeRoot, "node_modules/node-pty");
+await cp(join(nodeModules, "node-pty"), nodePtyTarget, { recursive: true });
+for (const removable of ["build", "third_party", "deps", "src", "scripts", "binding.gyp"]) {
+  await rm(join(nodePtyTarget, removable), { recursive: true, force: true });
+}
+await pruneGeneratedFiles(nodePtyTarget);
+
+await writeFile(
+  join(runtimeRoot, "package.json"),
+  `${JSON.stringify({ name: "zcode-persistent-terminal-runtime", private: true, type: "module" }, null, 2)}\n`,
+  "utf8",
+);
+
+await cp(join(sourceRoot, ".zcode-plugin"), join(stageRoot, ".zcode-plugin"), { recursive: true });
+await cp(join(sourceRoot, "README.md"), join(stageRoot, "README.md"));
+
+const noticePackages = [
+  "@modelcontextprotocol/core",
+  "@modelcontextprotocol/ext-apps",
+  "@modelcontextprotocol/server",
+  "@modelcontextprotocol/client",
+  "node-pty",
+  "zod",
+  "@xterm/xterm",
+  "@xterm/addon-fit",
+];
+const notices = ["# Third-party notices", ""];
+for (const packageName of noticePackages) {
+  const packageRoot = join(nodeModules, packageName);
+  const packageJson = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8"));
+  const license = packageJson.license || "Unknown";
+  notices.push(`- ${packageName}@${packageJson.version} — ${license}`);
+  const licenseFile = await findLicenseFile(packageRoot);
+  if (licenseFile) {
+    const target = join(stageRoot, "licenses", packageName.replaceAll("/", "__"));
+    await mkdir(target, { recursive: true });
+    await cp(licenseFile, join(target, "LICENSE"));
+  }
+}
+notices.push("", "Full license texts are preserved under `licenses/` when provided by each package.");
+await writeFile(join(stageRoot, "THIRD_PARTY_NOTICES.md"), `${notices.join("\n")}\n`, "utf8");
+
+const serverHash = createHash("sha256").update(await readFile(join(runtimeRoot, "server.mjs"))).digest("hex");
+const panelHash = createHash("sha256").update(await readFile(join(uiRoot, "panel.html"))).digest("hex");
+await writeFile(
+  join(stageRoot, "BUILD.json"),
+  `${JSON.stringify({
+    plugin: "zcode-persistent-terminal",
+    version: "0.1.0",
+    builtAt: new Date().toISOString(),
+    node: process.version,
+    platform: process.platform,
+    arch: process.arch,
+    terminalBackend: process.platform === "win32" ? "winpty" : "posix",
+    files: {
+      "runtime/server.mjs": serverHash,
+      "ui/panel.html": panelHash,
+    },
+  }, null, 2)}\n`,
+  "utf8",
+);
+
+await rm(uiBuildRoot, { recursive: true, force: true });
+console.log(`Built ${stageRoot}`);
+console.log(`Panel size: ${Buffer.byteLength(panelHtml, "utf8")} bytes`);
+
+async function findLicenseFile(packageRoot) {
+  for (const candidate of ["LICENSE", "LICENSE.md", "LICENSE.txt", "LICENSE-MIT", "LICENSE-APACHE"]) {
+    try {
+      await readFile(join(packageRoot, candidate));
+      return join(packageRoot, candidate);
+    } catch {
+      // Try the next conventional license filename.
+    }
+  }
+  return null;
+}
+
+async function pruneGeneratedFiles(root) {
+  for (const entry of await readdir(root, { withFileTypes: true })) {
+    const path = join(root, entry.name);
+    if (entry.isDirectory()) {
+      await pruneGeneratedFiles(path);
+    } else if (entry.name.endsWith(".map") || entry.name.endsWith(".pdb") || entry.name.endsWith(".test.js")) {
+      await rm(path, { force: true });
+    }
+  }
+}

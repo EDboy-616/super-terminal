@@ -1,0 +1,39 @@
+{
+  "name": "zcode-persistent-terminal",
+  "version": "0.1.0",
+  "description": "在 ZCode 右侧打开持久终端，并让 Agent 创建、写入、读取和关闭 PTY 会话。",
+  "description_i18n": {
+    "en": "Open a persistent terminal in the ZCode side panel and let the agent create, write to, read, and close PTY sessions.",
+    "zh-CN": "在 ZCode 右侧打开持久终端，并让 Agent 创建、写入、读取和关闭 PTY 会话。"
+  },
+  "author": {
+    "name": "Anonymous"
+  },
+  "mcpServers": {
+    "terminal": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${ZCODE_PLUGIN_ROOT}/runtime/server.mjs"],
+      "cwd": "${ZCODE_PROJECT_DIR}",
+      "env": {
+        "ZCODE_WORKSPACE_ROOT": "${ZCODE_PROJECT_DIR}",
+        "ZCODE_TERMINAL_MAX_OUTPUT_BYTES": "1048576",
+        "ZCODE_TERMINAL_MAX_SESSIONS": "12"
+      }
+    }
+  },
+  "ui": {
+    "surfaces": [
+      {
+        "id": "terminal",
+        "title": {
+          "zh-CN": "持久终端",
+          "en-US": "Persistent Terminal"
+        },
+        "server": "terminal",
+        "resourceUri": "ui://zcode-persistent-terminal/panel.html",
+        "availability": "session"
+      }
+    ]
+  }
+}

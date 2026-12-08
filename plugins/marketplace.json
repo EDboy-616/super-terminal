@@ -1,0 +1,18 @@
+{
+  "name": "dev-chat-933412ac",
+  "plugins": [
+    {
+      "name": "zcode-persistent-terminal",
+      "source": "./zcode-persistent-terminal",
+      "version": "0.1.0",
+      "description": "在 ZCode 右侧打开持久终端，并让 Agent 创建、写入、读取和关闭 PTY 会话。",
+      "displayName": "持久终端",
+      "displayName_i18n": {
+        "zh-CN": "持久终端"
+      },
+      "description_i18n": {
+        "zh-CN": "在 ZCode 右侧打开持久终端，并让 Agent 创建、写入、读取和关闭 PTY 会话。"
+      }
+    }
+  ]
+}

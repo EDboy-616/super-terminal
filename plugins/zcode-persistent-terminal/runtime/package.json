@@ -1,0 +1,5 @@
+{
+  "name": "zcode-persistent-terminal-runtime",
+  "private": true,
+  "type": "module"
+}

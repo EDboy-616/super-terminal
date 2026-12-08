@@ -1,0 +1,12 @@
+# Third-party notices
+
+- @modelcontextprotocol/core@2.4.0 — Apache-2.0
+- @modelcontextprotocol/ext-apps@2.0.4 — MIT
+- @modelcontextprotocol/server@2.4.0 — Apache-2.0
+- @modelcontextprotocol/client@2.4.0 — Apache-2.0
+- node-pty@1.1.0 — MIT
+- zod@4.2.0 — MIT
+- @xterm/xterm@6.0.0 — MIT
+- @xterm/addon-fit@0.11.0 — MIT
+
+Full license texts are preserved under `licenses/` when provided by each package.

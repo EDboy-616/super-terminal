@@ -1,0 +1,17 @@
+# Source-only dependencies and temporary build output
+/plugin-src/**/node_modules/
+/plugin-src/**/.build-ui/
+/.share-stage/
+
+# Local share archives
+/*.zip
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Logs
+*.log
+npm-debug.log*
