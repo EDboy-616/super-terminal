@@ -27,17 +27,11 @@ ZCode 的 Agent 可以执行命令，但普通工具调用通常缺少一个**�
 - Agent 在后台运行命令，你可以立刻在面板中看到完整输出。
 - 长任务、交互式程序、环境变量和当前目录都留在同一个 PTY 会话里。
 
-```text
-┌─ 持久终端 ───────────────────────────────────────────┐
-│ PS C:\Projects\demo> npm run dev                      │
-│                                                       │
-│ > zcode-super-terminal@0.2.0 dev                      │
-│ > vite                                                  │
-│                                                       │
-│   VITE v7.1.3  ready in 243 ms                         │
-│   ➜  Local:   http://localhost:5173/                   │
-└───────────────────────────────────────────────────────┘
-```
+## 🖼️ 界面预览
+
+![持久终端 Index 暗色面板](docs/images/terminal-index-dark.png)
+
+真实 ZCode 面板：顶部会话标签、紧凑命令行、底部状态栏，以及与 Agent 共享的同一份 PTY 输出。
 
 ## 🚀 核心能力
 
@@ -106,6 +100,15 @@ ZCode 的 Agent 可以执行命令，但普通工具调用通常缺少一个**�
 
 也可以直接在右侧栏的 **「＋」→ 持久终端** 中手动打开。
 
+### 多会话并行示例
+
+```text
+再开三个终端，分别命名为 server、logs、worker。
+在 worker 中输出 +1.25、-2.50、0，并读取其他两个会话确认输出隔离。
+```
+
+顶部会自动出现 `01 / 02 / 03 / 04` 标签，新会话自动激活。正数显示红色，负数显示绿色，零保持中性；版本号、时间、路径和普通计数不会被误着色。
+
 ## 🛠️ Agent 工具
 
 | 工具 | 用途 |
@@ -124,6 +127,9 @@ ZCode 的 Agent 可以执行命令，但普通工具调用通常缺少一个**�
 
 ```text
 .
+├── docs/
+│   └── images/
+│       └── terminal-index-dark.png
 ├── adapters/
 │   ├── claude-code/           # Claude Code 注册与真实 Agent E2E
 │   ├── deep-harness/          # DeepSeek Harness MCP Client 适配
