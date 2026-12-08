@@ -1,42 +1,148 @@
-# Super Terminal / 超级终端
+<div align="center">
 
-一个为 ZCode 制作的持久终端插件：在右侧打开真正的 PTY 终端，并让 Agent 通过 MCP 工具创建、切换、执行、读取和关闭会话。
+# ⚡ Super Terminal
 
-## 功能
+### 超级终端 · 为 ZCode 打造的持久 PTY 终端插件
 
-- 右侧 MCP App 终端面板，支持手动或 Agent 自动激活
-- Windows 默认使用 PowerShell 7（`pwsh -NoProfile -NoLogo`）
-- 多会话、独立工作目录、增量输出读取
-- xterm.js 渲染，支持 ANSI 颜色、光标和交互式程序
-- 面板重连后保留 PTY 进程与输出历史
-- 默认每个会话保留 1 MiB 输出，最多 12 个会话
+在右侧打开一个真正可交互的终端，让 Agent 与你共享同一个会话。  
+**不是命令日志，也不是一次性 Shell——关闭面板、重连宿主，进程和输出都还在。**
 
-## 项目结构
+![ZCode Plugin](https://img.shields.io/badge/ZCode-Plugin-0A84FF)
+![Version](https://img.shields.io/badge/version-0.1.0-2EA043)
+![Windows](https://img.shields.io/badge/Windows-x64%20%7C%20arm64-0078D6?logo=windows&logoColor=white)
+![PowerShell](https://img.shields.io/badge/PowerShell-7-5391FE?logo=powershell&logoColor=white)
+![MCP Apps](https://img.shields.io/badge/MCP-Apps-8B5CF6)
+
+</div>
+
+---
+
+## ✨ 为什么做这个
+
+ZCode 的 Agent 可以执行命令，但普通工具调用通常缺少一个**持续存在、可见、可交互**的终端环境。
+
+**Super Terminal** 把两者连接起来：
+
+- 你在右侧面板输入，Agent 可以继续读取结果并执行下一步。
+- Agent 在后台运行命令，你可以立刻在面板中看到完整输出。
+- 长任务、交互式程序、环境变量和当前目录都留在同一个 PTY 会话里。
+
+```text
+┌─ 持久终端 ───────────────────────────────────────────┐
+│ PS C:\Projects\demo> npm run dev                      │
+│                                                       │
+│ > zcode-super-terminal@0.1.0 dev                      │
+│ > vite                                                  │
+│                                                       │
+│   VITE v7.1.3  ready in 243 ms                         │
+│   ➜  Local:   http://localhost:5173/                   │
+└───────────────────────────────────────────────────────┘
+```
+
+## 🚀 核心能力
+
+| 能力 | 说明 |
+| --- | --- |
+| 🖥️ **右侧终端面板** | 基于 MCP Apps 与 xterm.js，可手动或由 Agent 自动激活 |
+| ⚡ **真正 PTY** | 不是 `stdout` 管道模拟，支持 ANSI、光标和交互式程序 |
+| 🧠 **Agent 可控** | 创建、切换、写入、执行、读取、缩放和关闭会话 |
+| 🔁 **会话持久** | 面板重连后保留进程、工作目录与输出历史 |
+| 🗂️ **多会话** | 每个会话拥有独立 PTY、目录和滚动缓冲区 |
+| 📡 **增量读取** | 通过输出序号只拉取新内容，避免重复上下文 |
+| 🪟 **PowerShell 7** | Windows 默认以 `pwsh -NoProfile -NoLogo` 启动 |
+| 📦 **开箱即用** | 提交构建产物与 node-pty 预编译文件，无需运行时下载 |
+
+## 🧩 工作方式
+
+```text
+┌──────────────────────┐        MCP Tools        ┌──────────────────────┐
+│  ZCode Chat / Agent  │ ──────────────────────▶ │  Terminal MCP Server │
+└──────────────────────┘                         └──────────┬───────────┘
+                                                            │
+                                      ui://.../panel.html    │ node-pty
+                                                            ▼
+┌──────────────────────┐                         ┌──────────────────────┐
+│  右侧 xterm.js 面板  │ ◀────── 输出 / 状态 ─────│  PowerShell 7 PTY    │
+└──────────────────────┘                         └──────────────────────┘
+```
+
+面板与 Agent 操作的是**同一个服务端会话所有者**，不会出现“面板一个 Shell、Agent 另一个 Shell”的状态分裂。
+
+## 📦 安装
+
+### 从本仓库安装
+
+1. 打开 ZCode 的 **插件市场 / Plugin Marketplace**。
+2. 进入 **添加 / Add → 添加插件市场 / Add Plugin Marketplace**。
+3. 选择本仓库的 `plugins` 目录。
+4. 打开 **个人 / Personal → dev-chat-933412ac → 持久终端**。
+5. 点击 **安装 / Install**。
+
+安装后可在 **设置 → 插件 / Settings → Plugins** 中管理。
+
+### 分享给他人
+
+把整个 `plugins` 目录压缩后发送即可。对方解压后，将包含 `marketplace.json` 的目录添加为本地市场。
+
+> 可以整体移动 `plugins` 目录，但不要只移动 `zcode-persistent-terminal` 子目录；`marketplace.json` 与插件目录必须保持同级。
+
+## 🎮 第一次使用
+
+新建一个 ZCode 任务，发送：
+
+```text
+打开持久终端，创建会话并运行 Write-Output 'ZCODE_TERMINAL_OK'，
+然后读取输出确认标记存在。
+```
+
+预期结果：
+
+- 右侧自动打开“持久终端”面板
+- Agent 创建一个 PowerShell 7 会话
+- 命令输出包含 `ZCODE_TERMINAL_OK`
+- Agent 读取并确认结果
+
+也可以直接在右侧栏的 **「＋」→ 持久终端** 中手动打开。
+
+## 🛠️ Agent 工具
+
+| 工具 | 用途 |
+| --- | --- |
+| `terminal_open_panel` | 打开或聚焦右侧终端面板 |
+| `terminal_create_session` | 创建并激活新的终端会话 |
+| `terminal_list_sessions` | 列出会话、目录、状态与当前会话 |
+| `terminal_activate_session` | 切换面板与工具默认使用的会话 |
+| `terminal_write` | 写入文本或控制字符，可附加回车 |
+| `terminal_run` | 执行命令并等待输出稳定或超时 |
+| `terminal_read` | 读取输出，支持增量与 ANSI 过滤 |
+| `terminal_resize` | 将 PTY 尺寸同步到面板视口 |
+| `terminal_close_session` | 终止并移除会话 |
+
+## 🧱 项目结构
 
 ```text
 .
 ├── plugin-src/
-│   └── zcode-persistent-terminal/   # TypeScript 源码、测试、构建脚本、锁文件
+│   └── zcode-persistent-terminal/
+│       ├── src/                 # TypeScript 服务端、PTY 会话与面板 UI
+│       ├── scripts/build.mjs    # 打包服务端、内联面板、整理运行时依赖
+│       ├── test/                # PTY 单元测试与 MCP 端到端冒烟测试
+│       └── package-lock.json
 ├── plugins/
-│   ├── marketplace.json             # 本地 ZCode 插件市场
-│   └── zcode-persistent-terminal/   # 可直接安装的构建产物
+│   ├── marketplace.json         # 本地 ZCode 插件市场
+│   └── zcode-persistent-terminal/
+│       ├── .zcode-plugin/       # 插件清单与右侧面板声明
+│       ├── runtime/             # MCP 服务与 node-pty 运行时
+│       ├── ui/panel.html        # 自包含 xterm.js 面板
+│       └── licenses/            # 第三方许可
 └── README.md
 ```
 
-`plugins/zcode-persistent-terminal/runtime/node_modules/` 是刻意提交的运行时分发依赖，不是开发依赖；它包含插件运行所需的 node-pty 预编译文件。
+> `runtime/node_modules/` 是刻意提交的**运行时分发依赖**，不是开发依赖。它保证安装后不需要执行 `npm install`。
 
-## 直接安装
+## 💻 开发与构建
 
-1. 在 ZCode 打开 **插件市场 → 添加 → 添加插件市场**。
-2. 选择本仓库的 `plugins` 目录。
-3. 打开 **个人 → dev-chat-933412ac → 持久终端**。
-4. 点击 **安装**。
-
-也可以把整个 `plugins` 目录压缩后分享给他人。对方解压后，把包含 `marketplace.json` 的目录添加为本地市场即可。
-
-## 开发与构建
-
-需要 Node.js 20+。
+需要 **Node.js 20+**。
 
 ```bash
 cd plugin-src/zcode-persistent-terminal
@@ -44,27 +150,56 @@ npm install
 npm run check
 ```
 
-`npm run check` 会执行：
+`npm run check` 会依次执行：
 
-- TypeScript 类型检查
-- 真实 PTY 单元测试
-- 插件构建
-- MCP stdio 端到端冒烟测试
+1. TypeScript 类型检查
+2. 真实 PowerShell PTY 单元测试
+3. 服务端与面板构建
+4. MCP stdio 端到端冒烟测试
 
-构建结果会输出到 `plugins/zcode-persistent-terminal/`。
+构建结果输出到：
 
-## 运行要求
+```text
+plugins/zcode-persistent-terminal/
+```
 
-- 支持 MCP Apps 右侧面板的 ZCode Desktop
-- Node.js 20+，且 `node` 在 PATH 中
-- Windows 需要 PowerShell 7
-- 当前已在 Windows x64 + PowerShell 7.6.10 上测试
-- macOS 运行时已打包但未实测；Linux 需要重新构建 node-pty
+## 🧪 验证状态
 
-## 安全提醒
+| 检查项 | 状态 |
+| --- | --- |
+| TypeScript 类型检查 | ✅ 通过 |
+| PTY 创建、执行、增量读取 | ✅ 通过 |
+| 多会话隔离与输出上限 | ✅ 通过 |
+| MCP 工具与 HTML 资源加载 | ✅ 通过 |
+| ZCode 实际安装与右侧面板 | ✅ 已验证 |
+| 面板重连后的会话持久性 | ✅ 已验证 |
+| Windows x64 + PowerShell 7.6.10 | ✅ 已测试 |
+| macOS | 🟡 已打包，未实测 |
+| Linux | 🟠 需要重新构建 node-pty |
 
-终端工具可以在运行 ZCode 的机器上执行任意命令。请只安装可信来源的插件，并在分享或部署前审查源码与构建产物。
+## ⚠️ 边界与安全
 
-## 持久性边界
+### 持久性边界
 
-终端会话在插件 MCP 服务进程存活期间持续存在，可跨面板重连和 Agent 轮次保留；ZCode 或插件服务重启后不会保留。
+终端会话在插件 MCP 服务进程存活期间持续存在：
+
+- ✅ 关闭 / 重开面板不会销毁会话
+- ✅ Agent 轮次切换不会销毁会话
+- ✅ 宿主重连后仍保留进程与输出
+- ❌ ZCode 或插件服务重启后不会保留
+
+### 安全提醒
+
+终端工具等价于在运行 ZCode 的机器上执行命令。写入、执行和关闭会话的工具已标记为 `destructive`。
+
+请只安装可信来源的插件，并在分享或部署前审查源码与构建产物。
+
+---
+
+<div align="center">
+
+**Super Terminal / 超级终端**
+
+让 Agent 不只“执行命令”，而是真正进入你的终端。
+
+</div>
