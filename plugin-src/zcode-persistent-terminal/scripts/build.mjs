@@ -10,6 +10,8 @@ const runtimeRoot = join(stageRoot, "runtime");
 const uiRoot = join(stageRoot, "ui");
 const uiBuildRoot = join(sourceRoot, ".build-ui");
 const nodeModules = join(sourceRoot, "node_modules");
+const pluginManifest = JSON.parse(await readFile(join(sourceRoot, ".zcode-plugin/plugin.json"), "utf8"));
+const pluginVersion = pluginManifest.version;
 
 await rm(stageRoot, { recursive: true, force: true });
 await rm(uiBuildRoot, { recursive: true, force: true });
@@ -57,22 +59,44 @@ const panelHtml = `<!doctype html>
 <body>
   <div id="app">
     <main class="terminal-app">
-      <header class="toolbar">
-        <div class="brand">
-          <span class="brand-mark" aria-hidden="true">&gt;_</span>
-          <div class="brand-copy">
-            <strong>持久终端</strong>
-            <span id="session-status" class="session-status">正在连接…</span>
-          </div>
+      <header class="terminal-topbar">
+        <div class="terminal-brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <strong>PERSISTENT TERMINAL</strong>
         </div>
-        <div class="actions">
-          <select id="session-select" aria-label="终端会话" disabled></select>
-          <button id="new-session" type="button" title="新建会话" aria-label="新建会话">＋</button>
-          <button id="clear-screen" type="button" title="清屏">清屏</button>
-          <button id="close-session" type="button" title="关闭会话" disabled>关闭</button>
+        <div id="session-tabs" class="session-tabs" role="tablist" aria-label="终端会话"></div>
+        <div class="terminal-actions">
+          <button id="new-session" class="action-button" type="button" aria-label="新建会话">+ NEW</button>
+          <button id="clear-screen" class="action-button" type="button">CLEAR</button>
+          <button id="close-session" class="action-button" type="button" disabled>CLOSE</button>
         </div>
       </header>
+
+      <section class="session-heading">
+        <div>
+          <span id="session-index" class="session-label">ACTIVE SESSION / 01</span>
+          <h1 id="session-title" class="session-title">正在连接…</h1>
+        </div>
+        <div id="session-state" class="session-state" data-status="running">
+          <span class="state-dot" aria-hidden="true"></span>
+          <span id="session-state-text">CONNECTING</span>
+        </div>
+      </section>
+
+      <div class="session-context">
+        <span id="session-shell">Detecting shell…</span>
+        <span id="session-cwd">—</span>
+      </div>
+
       <div id="terminal-container" class="terminal-container" aria-label="持久终端"></div>
+
+      <footer class="terminal-statusbar">
+        <span class="status-item"><strong>ZCODE</strong> / PERSISTENT</span>
+        <span id="status-size" class="status-item">— × —</span>
+        <span class="status-item">UTF-8</span>
+        <span class="status-connection"><span class="state-dot" aria-hidden="true"></span>MCP CONNECTED</span>
+      </footer>
+
       <div id="error-banner" class="error-banner" role="alert" hidden></div>
       <div id="loading-overlay" class="loading-overlay">
         <span class="loading-spinner" aria-hidden="true"></span>
@@ -138,7 +162,7 @@ await writeFile(
   join(stageRoot, "BUILD.json"),
   `${JSON.stringify({
     plugin: "zcode-persistent-terminal",
-    version: "0.1.0",
+    version: pluginVersion,
     builtAt: new Date().toISOString(),
     node: process.version,
     platform: process.platform,

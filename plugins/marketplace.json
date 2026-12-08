@@ -4,14 +4,14 @@
     {
       "name": "zcode-persistent-terminal",
       "source": "./zcode-persistent-terminal",
-      "version": "0.1.0",
-      "description": "在 ZCode 右侧打开持久终端，并让 Agent 创建、写入、读取和关闭 PTY 会话。",
+      "version": "0.2.0",
+      "description": "在 ZCode 右侧打开暗色持久终端，以顶部标签管理多个 PTY 会话，并自动区分正负数字颜色。",
       "displayName": "持久终端",
       "displayName_i18n": {
         "zh-CN": "持久终端"
       },
       "description_i18n": {
-        "zh-CN": "在 ZCode 右侧打开持久终端，并让 Agent 创建、写入、读取和关闭 PTY 会话。"
+        "zh-CN": "在 ZCode 右侧打开暗色持久终端，以顶部标签管理多个 PTY 会话，并自动区分正负数字颜色。"
       }
     }
   ]

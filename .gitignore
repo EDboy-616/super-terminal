@@ -1,7 +1,10 @@
 # Source-only dependencies and temporary build output
 /plugin-src/**/node_modules/
+/packages/**/node_modules/
 /plugin-src/**/.build-ui/
 /.share-stage/
+/.qoder/
+/.claude/settings.local.json
 
 # Local share archives
 /*.zip

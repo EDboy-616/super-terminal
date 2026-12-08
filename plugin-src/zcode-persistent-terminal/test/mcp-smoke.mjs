@@ -75,6 +75,9 @@ try {
   const panelText = panel.contents[0]?.text || "";
   assert.match(panelText, /<!doctype html>/i);
   assert.match(panelText, /持久终端/);
+  assert.match(panelText, /session-tabs/);
+  assert.match(panelText, /PERSISTENT TERMINAL/);
+  assert.ok(!panelText.includes("session-select"));
   assert.ok(Buffer.byteLength(panelText, "utf8") < 4 * 1024 * 1024);
 
   const state = await client.readResource({ uri: stateUri });
@@ -102,11 +105,26 @@ try {
   assert.equal(listed.structuredContent.sessions.length, 1);
   assert.equal(listed.structuredContent.activeSessionId, sessionId);
 
-  const closed = await client.callTool({ name: "terminal_close_session", arguments: { sessionId } });
-  assert.ok(!closed.isError, textOf(closed));
-  assert.equal(closed.structuredContent.sessions.length, 0);
+  const created = [];
+  for (const name of ["server", "logs", "worker"]) {
+    const result = await client.callTool({ name: "terminal_create_session", arguments: { name } });
+    assert.ok(!result.isError, textOf(result));
+    created.push(result.structuredContent.session.id);
+  }
+  const multi = await client.callTool({ name: "terminal_list_sessions", arguments: {} });
+  assert.ok(!multi.isError, textOf(multi));
+  assert.equal(multi.structuredContent.sessions.length, 4);
+  assert.equal(multi.structuredContent.activeSessionId, created[2]);
+  assert.deepEqual(multi.structuredContent.sessions.map((session) => session.name), ["terminal-1", "server", "logs", "worker"]);
 
-  console.log("MCP smoke test passed: tools, UI resource, PTY command, state, and cleanup.");
+  for (const id of [sessionId, ...created]) {
+    const closed = await client.callTool({ name: "terminal_close_session", arguments: { sessionId: id } });
+    assert.ok(!closed.isError, textOf(closed));
+  }
+  const empty = await client.callTool({ name: "terminal_list_sessions", arguments: {} });
+  assert.equal(empty.structuredContent.sessions.length, 0);
+
+  console.log("MCP smoke test passed: tools, tabbed UI resource, PTY command, multi-session state, and cleanup.");
 } catch (error) {
   console.error(error);
   if (stderr) console.error(stderr);

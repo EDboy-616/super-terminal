@@ -1,0 +1,18 @@
+# >>> super-terminal persistent-terminal >>>
+- insert:
+    - id: mcp-persistent-terminal
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: 'persistent-terminal'
+        transport: stdio
+        command: 'C:\Program Files\nodejs\node.exe'
+        args:
+          - 'D:\AI\GitHub-cc-ds\super-terminal\packages\terminal-core\dist\server.mjs'
+          - '--workspace'
+          - 'D:\Projects\demo'
+          - '--max-sessions'
+          - '12'
+        cwd: 'D:\Projects\demo'
+        toolCallTimeoutMs: 130000
+        failOnStartupError: true
+# <<< super-terminal persistent-terminal <<<

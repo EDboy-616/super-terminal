@@ -5,7 +5,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
 import { TerminalError, TerminalStore, type ReadSessionResult, type TerminalSnapshot } from "./terminal-store.ts";
 
-const PLUGIN_VERSION = "0.1.0";
+const PLUGIN_VERSION = "0.2.0";
 const SURFACE_ID = "terminal";
 const PANEL_URI = "ui://zcode-persistent-terminal/panel.html";
 const STATE_URI = "ui://zcode-persistent-terminal/state.json";

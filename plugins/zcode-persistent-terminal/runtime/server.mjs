@@ -28425,7 +28425,7 @@ var TerminalStore = class {
 };
 
 // src/server.ts
-var PLUGIN_VERSION = "0.1.0";
+var PLUGIN_VERSION = "0.2.0";
 var SURFACE_ID = "terminal";
 var PANEL_URI = "ui://zcode-persistent-terminal/panel.html";
 var STATE_URI = "ui://zcode-persistent-terminal/state.json";

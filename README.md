@@ -8,7 +8,7 @@
 **不是命令日志，也不是一次性 Shell——关闭面板、重连宿主，进程和输出都还在。**
 
 ![ZCode Plugin](https://img.shields.io/badge/ZCode-Plugin-0A84FF)
-![Version](https://img.shields.io/badge/version-0.1.0-2EA043)
+![Version](https://img.shields.io/badge/version-0.2.0-2EA043)
 ![Windows](https://img.shields.io/badge/Windows-x64%20%7C%20arm64-0078D6?logo=windows&logoColor=white)
 ![PowerShell](https://img.shields.io/badge/PowerShell-7-5391FE?logo=powershell&logoColor=white)
 ![MCP Apps](https://img.shields.io/badge/MCP-Apps-8B5CF6)
@@ -31,7 +31,7 @@ ZCode 的 Agent 可以执行命令，但普通工具调用通常缺少一个**�
 ┌─ 持久终端 ───────────────────────────────────────────┐
 │ PS C:\Projects\demo> npm run dev                      │
 │                                                       │
-│ > zcode-super-terminal@0.1.0 dev                      │
+│ > zcode-super-terminal@0.2.0 dev                      │
 │ > vite                                                  │
 │                                                       │
 │   VITE v7.1.3  ready in 243 ms                         │
@@ -49,6 +49,8 @@ ZCode 的 Agent 可以执行命令，但普通工具调用通常缺少一个**�
 | 🔁 **会话持久** | 面板重连后保留进程、工作目录与输出历史 |
 | 🗂️ **多会话** | 每个会话拥有独立 PTY、目录和滚动缓冲区 |
 | 📡 **增量读取** | 通过输出序号只拉取新内容，避免重复上下文 |
+| 🗂️ **顶部会话标签** | Agent 多开终端后自动新增 01/02/03/04 标签并激活 |
+| 🎨 **数字语义着色** | 正数红色、负数绿色、零中性，遵循 A 股颜色习惯 |
 | 🪟 **PowerShell 7** | Windows 默认以 `pwsh -NoProfile -NoLogo` 启动 |
 | 📦 **开箱即用** | 提交构建产物与 node-pty 预编译文件，无需运行时下载 |
 
@@ -122,12 +124,26 @@ ZCode 的 Agent 可以执行命令，但普通工具调用通常缺少一个**�
 
 ```text
 .
+├── adapters/
+│   ├── claude-code/           # Claude Code 注册与真实 Agent E2E
+│   ├── deep-harness/          # DeepSeek Harness MCP Client 适配
+│   └── qoder/                 # Qoder stdio MCP 适配
+├── scripts/
+│   ├── setup-claude-code.mjs
+│   ├── setup-deep-harness.mjs
+│   └── setup-qoder.mjs
 ├── plugin-src/
 │   └── zcode-persistent-terminal/
 │       ├── src/                 # TypeScript 服务端、PTY 会话与面板 UI
 │       ├── scripts/build.mjs    # 打包服务端、内联面板、整理运行时依赖
 │       ├── test/                # PTY 单元测试与 MCP 端到端冒烟测试
 │       └── package-lock.json
+├── packages/
+│   └── terminal-core/
+│       ├── src/                 # 便携 MCP 服务与多会话 PTY 核心
+│       ├── test/                # 四会话并发与 stdio 冒烟测试
+│       ├── scripts/build.mjs
+│       └── README.md            # Claude Code / Cursor / 通用 MCP 接入
 ├── plugins/
 │   ├── marketplace.json         # 本地 ZCode 插件市场
 │   └── zcode-persistent-terminal/
@@ -139,6 +155,44 @@ ZCode 的 Agent 可以执行命令，但普通工具调用通常缺少一个**�
 ```
 
 > `runtime/node_modules/` 是刻意提交的**运行时分发依赖**，不是开发依赖。它保证安装后不需要执行 `npm install`。
+
+## 🧭 便携 MCP 核心
+
+`packages/terminal-core/` 是不依赖 ZCode UI 的通用 MCP 服务，支持多个 Agent 客户端通过 stdio 接入，并可并行管理多个 PTY 会话。
+
+```powershell
+npm install -g .\packages\terminal-core
+persistent-terminal-mcp --workspace "D:\Projects\demo" --max-sessions 12
+```
+
+Claude Code 示例：
+
+```powershell
+claude mcp add persistent-terminal -- persistent-terminal-mcp --workspace "D:\Projects\demo"
+```
+
+当前阶段已完成：通用工具、四会话并发隔离、MCP stdio 冒烟测试。Web UI 与跨 Agent 共享 Daemon 属于后续阶段。
+
+Claude Code 适配器位于 `adapters/claude-code/`：
+
+```powershell
+node scripts/setup-claude-code.mjs --workspace "D:\Projects\demo"
+node adapters/claude-code/test/e2e.mjs
+```
+
+DeepSeek Harness：
+
+```powershell
+node scripts/setup-deep-harness.mjs --workspace "D:\Projects\demo" --profile headless
+node adapters/deep-harness/test/e2e.mjs
+```
+
+Qoder：
+
+```powershell
+node scripts/setup-qoder.mjs --workspace "D:\Projects\demo" --scope local
+node adapters/qoder/test/e2e.mjs
+```
 
 ## 💻 开发与构建
 
@@ -170,6 +224,11 @@ plugins/zcode-persistent-terminal/
 | TypeScript 类型检查 | ✅ 通过 |
 | PTY 创建、执行、增量读取 | ✅ 通过 |
 | 多会话隔离与输出上限 | ✅ 通过 |
+| 便携 MCP 四会话并发 | ✅ 通过 |
+| Claude Code 注册与真实 Agent E2E | ✅ 通过 |
+| DeepSeek Harness 注册与真实 Agent E2E | ✅ 通过 |
+| Qoder MCP 注册与连接 | ✅ 通过 |
+| Qoder 真实 Agent E2E | 🟡 等待 Qoder 登录 |
 | MCP 工具与 HTML 资源加载 | ✅ 通过 |
 | ZCode 实际安装与右侧面板 | ✅ 已验证 |
 | 面板重连后的会话持久性 | ✅ 已验证 |
