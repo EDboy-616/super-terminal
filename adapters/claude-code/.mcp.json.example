@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "persistent-terminal": {
+      "command": "node",
+      "args": [
+        "D:\\AI\\GitHub-cc-ds\\super-terminal\\packages\\terminal-core\\dist\\server.mjs",
+        "--workspace",
+        "D:\\Projects\\demo",
+        "--max-sessions",
+        "12"
+      ],
+      "env": {}
+    }
+  }
+}

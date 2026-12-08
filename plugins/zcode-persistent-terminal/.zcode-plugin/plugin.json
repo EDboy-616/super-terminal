@@ -1,6 +1,6 @@
 {
   "name": "zcode-persistent-terminal",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "在 ZCode 右侧打开持久终端，并让 Agent 创建、写入、读取和关闭 PTY 会话。",
   "description_i18n": {
     "en": "Open a persistent terminal in the ZCode side panel and let the agent create, write to, read, and close PTY sessions.",

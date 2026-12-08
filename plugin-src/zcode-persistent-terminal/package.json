@@ -1,6 +1,6 @@
 {
   "name": "zcode-persistent-terminal",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Persistent PowerShell terminal panel and agent tools for ZCode",
@@ -10,7 +10,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --test-force-exit test/terminal-store.test.ts",
+    "test": "node --test --test-force-exit test/terminal-store.test.ts test/terminal-colors.test.ts",
     "test:smoke": "node test/mcp-smoke.mjs",
     "check": "npm run typecheck && npm test && npm run build && npm run test:smoke"
   },
