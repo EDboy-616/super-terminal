@@ -2,6 +2,12 @@
 
 在 ZCode 右侧打开一个真正的持久终端面板，并让 Agent 通过 MCP 工具操作同一个 PTY 会话。
 
+## 界面预览
+
+![持久终端 Index 暗色面板](../../docs/images/terminal-index-dark.png)
+
+顶部会话标签、紧凑命令行和底部状态栏都来自实际 ZCode 面板。
+
 ## 能力
 
 - 右侧手动激活，也可由 Agent 调用 `terminal_open_panel` 自动激活。
