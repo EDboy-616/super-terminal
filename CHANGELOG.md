@@ -28,6 +28,7 @@
 
 ### Fixed
 
+- 修复 PSReadLine 历史预测和命令重绘污染 `terminal_run` 输出、导致内部 marker 泄漏的问题。
 - ConPTY 写入超时覆盖包含 EAGAIN/EWOULDBLOCK 重试的完整写操作，持续重试不再无限挂起。
 - 会话达到上限并回收已退出会话时，同步清理已记录的后代进程。
 - 发布校验保留 `windows-build.json` 并将其纳入 `SHA256SUMS`，与发布产物文档一致。

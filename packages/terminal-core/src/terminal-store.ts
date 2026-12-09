@@ -349,13 +349,18 @@ function tailLines(text: string, count: number): string {
   return lines.slice(-count).join("");
 }
 
-function wrapCommand(shell: string, command: string, marker: string): { text: string; capturesExitCode: boolean } {
+function wrapCommand(
+  shell: string,
+  command: string,
+  beginMarker: string,
+  marker: string,
+): { text: string; capturesExitCode: boolean } {
   if (command.includes("\n") || command.includes("\r")) return { text: command, capturesExitCode: false };
   const name = shellName(shell);
   if (name === "pwsh" || name === "pwsh.exe") {
     return {
       capturesExitCode: true,
-      text: `$__superTerminalPreviousExitCode = $LASTEXITCODE; $global:LASTEXITCODE = $null; ${command}; $__superTerminalCode = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } elseif ($?) { 0 } else { 1 }; Write-Output ([Environment]::NewLine + "${marker}:" + $__superTerminalCode); $global:LASTEXITCODE = $__superTerminalPreviousExitCode; Remove-Variable __superTerminalPreviousExitCode,__superTerminalCode -ErrorAction SilentlyContinue`,
+      text: `$__superTerminalPreviousExitCode = $LASTEXITCODE; $global:LASTEXITCODE = $null; Write-Output ([Environment]::NewLine + "${beginMarker}"); ${command}; $__superTerminalCode = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } elseif ($?) { 0 } else { 1 }; Write-Output ([Environment]::NewLine + "${marker}:" + $__superTerminalCode); $global:LASTEXITCODE = $__superTerminalPreviousExitCode; Remove-Variable __superTerminalPreviousExitCode,__superTerminalCode -ErrorAction SilentlyContinue`,
     };
   }
   if (
@@ -365,7 +370,7 @@ function wrapCommand(shell: string, command: string, marker: string): { text: st
   ) {
     return {
       capturesExitCode: true,
-      text: `${command}; __super_terminal_code=$?; printf '\\n${marker}:%s\\n' "$__super_terminal_code"; unset __super_terminal_code`,
+      text: `__super_terminal_previous_status=$?; printf '\\n%s\\n' "${beginMarker}"; (exit "$__super_terminal_previous_status"); ${command}; __super_terminal_code=$?; printf '\\n${marker}:%s\\n' "$__super_terminal_code"; unset __super_terminal_code __super_terminal_previous_status`,
     };
   }
   return { text: command, capturesExitCode: false };
@@ -381,19 +386,37 @@ function stripInternalMarker(text: string, marker: string): string {
 function extractExitCode(
   output: string,
   marker: string,
+  beginMarker: string,
   echoedCommand: string,
 ): { output: string; exitCode: number | null; known: boolean } {
   const clean = stripVTControlCharacters(output);
-  // PSReadLine can redraw a long command several times before executing it.
-  // Keep only the stream after the final complete echo instead of deleting
-  // everything between wrapper-looking fragments, which can consume real output.
+  const markerPattern = `\\n?${marker}:(-?\\d+)\\r?\\n?`;
+  const match = new RegExp(markerPattern).exec(clean);
+  if (match) {
+    // PSReadLine can redraw the current command and predictions from history
+    // after the first complete echo. The shell-written begin marker is the
+    // stable boundary between all terminal echo and the real command output.
+    const beginIndex = clean.lastIndexOf(beginMarker, match.index);
+    if (beginIndex >= 0) {
+      const commandOutput = clean
+        .slice(beginIndex + beginMarker.length)
+        .replace(/^\r?\n/, "");
+      return {
+        output: stripInternalMarker(commandOutput.replace(new RegExp(markerPattern), ""), marker),
+        exitCode: Number(match[1]),
+        known: true,
+      };
+    }
+  }
+
+  // Fallback for shells or output shapes that do not emit the begin marker.
   const echoIndex = clean.lastIndexOf(echoedCommand);
   const commandOutput = echoIndex >= 0 ? clean.slice(echoIndex + echoedCommand.length) : clean;
-  const match = new RegExp(`\\n?${marker}:(-?\\d+)\\r?\\n?`).exec(commandOutput);
-  if (!match) return { output: stripInternalMarker(commandOutput, marker), exitCode: null, known: false };
+  const fallbackMatch = new RegExp(markerPattern).exec(commandOutput);
+  if (!fallbackMatch) return { output: stripInternalMarker(commandOutput, marker), exitCode: null, known: false };
   return {
-    output: stripInternalMarker(commandOutput.replace(new RegExp(`\\n?${marker}:-?\\d+\\r?\\n?`), ""), marker),
-    exitCode: Number(match[1]),
+    output: stripInternalMarker(commandOutput.replace(new RegExp(markerPattern), ""), marker),
+    exitCode: Number(fallbackMatch[1]),
     known: true,
   };
 }
@@ -780,14 +803,16 @@ export class TerminalStore {
       if (session.closing) throw new TerminalError("session_closing", `Terminal session ${session.name} is closing.`);
       await session.ready;
       const commandId = crypto.randomUUID();
-      const marker = `__SUPER_TERMINAL_${commandId.replaceAll("-", "_")}__`;
-      const wrapped = wrapCommand(session.shell, command, marker);
+      const markerId = commandId.replaceAll("-", "_");
+      const marker = `__SUPER_TERMINAL_${markerId}__`;
+      const beginMarker = `__SUPER_TERMINAL_BEGIN_${markerId}__`;
+      const wrapped = wrapCommand(session.shell, command, beginMarker, marker);
       const startedAt = new Date().toISOString();
       const since = session.sequence;
       await this.writeNow(session, wrapped.text, true);
       const { result, completion: waitedCompletion } = await this.waitForQuietState(sessionId, { since, timeoutMs, quietMs });
       const captured = wrapped.capturesExitCode
-        ? extractExitCode(this.read(sessionId, { since, raw: true }).output, marker, wrapped.text)
+        ? extractExitCode(this.read(sessionId, { since, raw: true }).output, marker, beginMarker, wrapped.text)
         : { output: result.output, exitCode: null, known: false };
       const completion: RunCompletion = captured.known ? "quiet" : waitedCompletion;
       return {

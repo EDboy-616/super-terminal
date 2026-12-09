@@ -38,12 +38,16 @@ function internalSession(store: TerminalStore, sessionId: string): any {
   return (store as unknown as { sessions: Map<string, any> }).sessions.get(sessionId);
 }
 
-function createFakePty(socket: unknown): import("node-pty").IPty {
+function createFakePty(socket: unknown): import("node-pty").IPty & { emitData: (data: string) => void } {
   let exited = false;
   let exitListener: ((event: { exitCode: number; signal?: number }) => void) | undefined;
+  let dataListener: ((data: string) => void) | undefined;
   return {
     pid: 0,
-    onData: () => ({ dispose: () => undefined }),
+    onData: (listener: (data: string) => void) => {
+      dataListener = listener;
+      return { dispose: () => undefined };
+    },
     onExit: (listener: (event: { exitCode: number; signal?: number }) => void) => {
       exitListener = listener;
       return { dispose: () => undefined };
@@ -61,20 +65,29 @@ function createFakePty(socket: unknown): import("node-pty").IPty {
     pause: () => undefined,
     resume: () => undefined,
     _agent: { inSocket: socket },
-  } as unknown as import("node-pty").IPty;
+    emitData: (data: string) => dataListener?.(data),
+  } as unknown as import("node-pty").IPty & { emitData: (data: string) => void };
 }
 
-function installFakePty(t: TestContext, socket: unknown): { spawnCalls: () => number } {
+function installFakePty(
+  t: TestContext,
+  socket: unknown,
+): { spawnCalls: () => number; emitData: (data: string) => void } {
   const originalSpawn = nodePty.spawn;
   let spawnCalls = 0;
+  let fakePty: ReturnType<typeof createFakePty> | undefined;
   nodePty.spawn = (() => {
     spawnCalls += 1;
-    return createFakePty(socket);
+    fakePty = createFakePty(socket);
+    return fakePty;
   }) as typeof nodePty.spawn;
   t.after(() => {
     nodePty.spawn = originalSpawn;
   });
-  return { spawnCalls: () => spawnCalls };
+  return {
+    spawnCalls: () => spawnCalls,
+    emitData: (data: string) => fakePty?.emitData(data),
+  };
 }
 
 function createSyntheticSocket(): {
@@ -217,6 +230,38 @@ test("captures nonzero exit codes without leaking the internal marker", async (t
   assert.equal(result.exitCodeKnown, true);
   assert.equal(result.exitCode, 7);
   assert.doesNotMatch(result.output, /__SUPER_TERMINAL_/);
+});
+
+test("ignores PSReadLine history predictions and redraws around command output", async (t) => {
+  const { socket, setWrite } = createSyntheticSocket();
+  const fakePty = installFakePty(t, socket);
+  const store = new TerminalStore({ cwd: process.cwd(), shell: "pwsh" });
+  t.after(() => store.closeAll());
+  const session = store.create({ name: "history-prediction" });
+  internalSession(store, session.id).markReady();
+
+  setWrite((data, callback) => {
+    const wrapped = data.replace(/\r$/, "");
+    const beginMarker = /__SUPER_TERMINAL_BEGIN_[0-9a-f_]+__/.exec(wrapped)?.[0];
+    const marker = /__SUPER_TERMINAL_[0-9a-f_]+__/.exec(wrapped)?.[0];
+    assert.ok(beginMarker);
+    assert.ok(marker);
+    const prediction = "$__superTerminalPreviousExitCode = $LASTEXITCODE; Write-Output 'CANCEL_START'; __SUPER_TERMINAL_deadbeef__:0; Remove-Variable __superTerminalPreviousExitCode -ErrorAction SilentlyContinue";
+    const raw = [
+      `\x1b[?25l${wrapped}\x1b[1;80H\x1b[?25h`,
+      `\x1b[?25l${prediction}\x1b[?25h`,
+      `\x1b[m\r\n${beginMarker}\r\nHISTORY_PREDICTION_CLEAN\r\n`,
+      `\x1b[16;1H${marker}:0\r\nPS> `,
+    ].join("");
+    queueMicrotask(() => fakePty.emitData(raw));
+    callback?.();
+    return true;
+  });
+
+  const result = await store.run(session.id, "Write-Output 'HISTORY_PREDICTION_CLEAN'", 1_000, 50);
+  assert.match(result.output, /HISTORY_PREDICTION_CLEAN/);
+  assert.doesNotMatch(result.output, /__SUPER_TERMINAL_/);
+  assert.doesNotMatch(result.output, /CANCEL_START/);
 });
 
 test("runs four sessions in parallel with isolated output", async (t) => {

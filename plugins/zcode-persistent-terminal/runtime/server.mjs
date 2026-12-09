@@ -28254,19 +28254,19 @@ function tailLines(text, count) {
   const lines = text.split(/(?<=\n)/);
   return lines.slice(-count).join("");
 }
-function wrapCommand(shell, command, marker) {
+function wrapCommand(shell, command, beginMarker, marker) {
   if (command.includes("\n") || command.includes("\r")) return { text: command, capturesExitCode: false };
   const name = shellName(shell);
   if (name === "pwsh" || name === "pwsh.exe") {
     return {
       capturesExitCode: true,
-      text: `$__superTerminalPreviousExitCode = $LASTEXITCODE; $global:LASTEXITCODE = $null; ${command}; $__superTerminalCode = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } elseif ($?) { 0 } else { 1 }; Write-Output ([Environment]::NewLine + "${marker}:" + $__superTerminalCode); $global:LASTEXITCODE = $__superTerminalPreviousExitCode; Remove-Variable __superTerminalPreviousExitCode,__superTerminalCode -ErrorAction SilentlyContinue`
+      text: `$__superTerminalPreviousExitCode = $LASTEXITCODE; $global:LASTEXITCODE = $null; Write-Output ([Environment]::NewLine + "${beginMarker}"); ${command}; $__superTerminalCode = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } elseif ($?) { 0 } else { 1 }; Write-Output ([Environment]::NewLine + "${marker}:" + $__superTerminalCode); $global:LASTEXITCODE = $__superTerminalPreviousExitCode; Remove-Variable __superTerminalPreviousExitCode,__superTerminalCode -ErrorAction SilentlyContinue`
     };
   }
   if (name === "bash" || name === "bash.exe" || name === "sh" || name === "sh.exe" || name === "zsh" || name === "zsh.exe") {
     return {
       capturesExitCode: true,
-      text: `${command}; __super_terminal_code=$?; printf '\\n${marker}:%s\\n' "$__super_terminal_code"; unset __super_terminal_code`
+      text: `__super_terminal_previous_status=$?; printf '\\n%s\\n' "${beginMarker}"; (exit "$__super_terminal_previous_status"); ${command}; __super_terminal_code=$?; printf '\\n${marker}:%s\\n' "$__super_terminal_code"; unset __super_terminal_code __super_terminal_previous_status`
     };
   }
   return { text: command, capturesExitCode: false };
@@ -28274,15 +28274,28 @@ function wrapCommand(shell, command, marker) {
 function stripInternalMarker(text, marker) {
   return text.split(/(?<=\n)/).filter((line) => !line.includes(marker)).join("");
 }
-function extractExitCode(output, marker, echoedCommand) {
+function extractExitCode(output, marker, beginMarker, echoedCommand) {
   const clean = stripVTControlCharacters(output);
+  const markerPattern = `\\n?${marker}:(-?\\d+)\\r?\\n?`;
+  const match = new RegExp(markerPattern).exec(clean);
+  if (match) {
+    const beginIndex = clean.lastIndexOf(beginMarker, match.index);
+    if (beginIndex >= 0) {
+      const commandOutput2 = clean.slice(beginIndex + beginMarker.length).replace(/^\r?\n/, "");
+      return {
+        output: stripInternalMarker(commandOutput2.replace(new RegExp(markerPattern), ""), marker),
+        exitCode: Number(match[1]),
+        known: true
+      };
+    }
+  }
   const echoIndex = clean.lastIndexOf(echoedCommand);
   const commandOutput = echoIndex >= 0 ? clean.slice(echoIndex + echoedCommand.length) : clean;
-  const match = new RegExp(`\\n?${marker}:(-?\\d+)\\r?\\n?`).exec(commandOutput);
-  if (!match) return { output: stripInternalMarker(commandOutput, marker), exitCode: null, known: false };
+  const fallbackMatch = new RegExp(markerPattern).exec(commandOutput);
+  if (!fallbackMatch) return { output: stripInternalMarker(commandOutput, marker), exitCode: null, known: false };
   return {
-    output: stripInternalMarker(commandOutput.replace(new RegExp(`\\n?${marker}:-?\\d+\\r?\\n?`), ""), marker),
-    exitCode: Number(match[1]),
+    output: stripInternalMarker(commandOutput.replace(new RegExp(markerPattern), ""), marker),
+    exitCode: Number(fallbackMatch[1]),
     known: true
   };
 }
@@ -28635,13 +28648,15 @@ var TerminalStore = class {
       if (session.closing) throw new TerminalError("session_closing", `Terminal session ${session.name} is closing.`);
       await session.ready;
       const commandId = crypto.randomUUID();
-      const marker = `__SUPER_TERMINAL_${commandId.replaceAll("-", "_")}__`;
-      const wrapped = wrapCommand(session.shell, command, marker);
+      const markerId = commandId.replaceAll("-", "_");
+      const marker = `__SUPER_TERMINAL_${markerId}__`;
+      const beginMarker = `__SUPER_TERMINAL_BEGIN_${markerId}__`;
+      const wrapped = wrapCommand(session.shell, command, beginMarker, marker);
       const startedAt = (/* @__PURE__ */ new Date()).toISOString();
       const since = session.sequence;
       await this.writeNow(session, wrapped.text, true);
       const { result, completion: waitedCompletion } = await this.waitForQuietState(sessionId, { since, timeoutMs, quietMs });
-      const captured = wrapped.capturesExitCode ? extractExitCode(this.read(sessionId, { since, raw: true }).output, marker, wrapped.text) : { output: result.output, exitCode: null, known: false };
+      const captured = wrapped.capturesExitCode ? extractExitCode(this.read(sessionId, { since, raw: true }).output, marker, beginMarker, wrapped.text) : { output: result.output, exitCode: null, known: false };
       const completion = captured.known ? "quiet" : waitedCompletion;
       return {
         ...result,
