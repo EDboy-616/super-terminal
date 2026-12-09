@@ -181,18 +181,18 @@ gh release delete v0.5.0-beta.1 --cleanup-tag
 
 ## 分支保护
 
-首次 CI 在 `main` 运行后，建议在 GitHub 仓库设置中启用分支保护，并把这些 check 设为 required：
+`main` 已启用分支保护，以下 24 个 check 均为 required：
 
 - `package` 矩阵的全部 18 个 job
 - `verify-clean-install` 的 Windows/macOS/Linux 三个 job
 - `adapter-e2e` 的 Windows/Ubuntu 两个 job
 - `browser-e2e`
 
-同时要求 PR 评审、禁止直接推送 `main`。当前仓库尚未启用分支保护；该设置需要在 CI check 名称实际存在后配置，避免引用不存在的状态检查。
+规则包含 strict up-to-date、管理员也必须遵守、线性历史、禁止强制推送和删除分支。当前为单人仓库，未强制 approving review；增加协作者后可再开启 PR 评审要求。
 
 ## 当前状态与未决项
 
-- 本次只实现发布工程，不创建 tag、不创建 Release、不推送。
-- 三平台 GitHub Runner 结果需要在首次真实 tag 推送后确认；本地验证不能替代 macOS/Linux CI。
+- P0+P1 已提交并推送到 `demo1`，通过 PR #4 触发 CI；未创建 tag 或 Release。
+- Windows/macOS/Linux 三平台 CI 已通过；Release tag 工作流仍需首次真实 tag 推送后确认。
 - terminal-core 继续使用独立包版本 `0.1.0`；如需与插件版本对齐，应作为单独版本策略变更处理。
 - 插件 zip 按构建平台发布，虽然包含多架构 node-pty 预编译文件，仍建议使用者选择与操作系统匹配的归档。
