@@ -273,7 +273,7 @@ plugins/zcode-persistent-terminal/
 | 检查项 | 状态 |
 | --- | --- |
 | TypeScript 类型检查 | ✅ 通过 |
-| 三平台 CI 矩阵 | ✅ Windows / macOS 15 Intel / Ubuntu 24.04，24/24 job 通过 |
+| 三平台 CI 矩阵 | ✅ Windows / macOS 26 Intel / Ubuntu 24.04，24/24 job 通过 |
 | Node.js 版本矩阵 | ✅ Node 20 / 22 / 24 通过 |
 | 干净安装与打包验证 | ✅ 三平台通过，含 core tarball consumer 安装 |
 | Agent 集成契约 | ✅ 工具、注解、清单、结构化结果与双会话隔离通过 |
@@ -287,7 +287,7 @@ plugins/zcode-persistent-terminal/
 | ZCode 实际安装与右侧面板 | ✅ 已验证 |
 | 面板重连后的会话持久性 | ✅ 已验证 |
 | Windows x64 + PowerShell 7 | ✅ 本地与 CI 通过 |
-| macOS 15 Intel | ✅ CI 通过 |
+| macOS 26 Intel | ✅ CI 通过 |
 | Linux（Ubuntu 24.04） | ✅ CI 通过，node-pty 源码构建通过 |
 | `main` 分支保护 | ✅ 24 个 required checks，禁止直接推送和强制推送 |
 

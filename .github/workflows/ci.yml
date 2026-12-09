@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-15-intel]
+        os: [ubuntu-24.04, windows-latest, macos-26-intel]
         node-version: ["20", "22", "24"]
         package:
           - name: terminal-core
@@ -135,7 +135,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-15-intel]
+        os: [ubuntu-24.04, windows-latest, macos-26-intel]
     env:
       CI_LOG_DIR: ${{ github.workspace }}/.ci-logs/verify-clean-install/${{ matrix.os }}
     steps:
