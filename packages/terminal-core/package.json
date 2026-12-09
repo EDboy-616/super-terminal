@@ -9,9 +9,11 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "scripts/fix-node-pty-permissions.mjs"
   ],
   "scripts": {
+    "postinstall": "node scripts/fix-node-pty-permissions.mjs",
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test --test-force-exit test/terminal-store.test.ts",
