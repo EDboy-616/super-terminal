@@ -126,6 +126,46 @@ button {
   background: var(--panel-2);
 }
 
+.search-bar {
+  display: flex;
+  align-items: center;
+  flex: 0 0 38px;
+  min-height: 38px;
+  gap: 6px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border-strong);
+  background: var(--panel);
+}
+
+.search-bar[hidden] {
+  display: none;
+}
+
+.search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 0;
+  outline: none;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.search-input:focus {
+  border-color: var(--accent);
+}
+
+.search-status {
+  flex: 0 0 auto;
+  color: var(--warning);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
 .session-tab.is-active {
   background: var(--bg);
   color: var(--text);
@@ -331,6 +371,50 @@ button {
   font-weight: 600;
 }
 
+.status-progress {
+  position: relative;
+  flex: 0 0 72px;
+  width: 72px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--border);
+}
+
+.status-progress[hidden] {
+  display: none;
+}
+
+.status-progress-bar {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--negative);
+  transition: width 0.2s ease;
+}
+
+.status-progress[data-state="2"] .status-progress-bar {
+  background: var(--danger);
+}
+
+.status-progress[data-state="3"] .status-progress-bar {
+  background: var(--info);
+  animation: progress-indeterminate 1.1s ease-in-out infinite alternate;
+}
+
+.status-progress[data-state="4"] .status-progress-bar {
+  background: var(--warning);
+}
+
+@keyframes progress-indeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(285%);
+  }
+}
+
 .status-connection {
   display: inline-flex;
   align-items: center;
@@ -356,6 +440,60 @@ button {
 
 .error-banner[hidden] {
   display: none;
+}
+
+.confirm-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.72);
+}
+
+.confirm-overlay[hidden] {
+  display: none;
+}
+
+.confirm-dialog {
+  width: min(420px, 100%);
+  border: 1px solid var(--border-strong);
+  background: var(--panel);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+}
+
+.confirm-title {
+  margin: 0;
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+  letter-spacing: 0.04em;
+}
+
+.confirm-message {
+  margin: 0;
+  padding: 16px 18px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 0 18px 18px;
+}
+
+.confirm-danger {
+  border-color: var(--error-border);
+  color: var(--danger);
+}
+
+.confirm-danger:hover:not(:disabled) {
+  border-color: var(--danger);
+  color: var(--danger);
 }
 
 .loading-overlay {

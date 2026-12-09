@@ -2,12 +2,13 @@ const POSITIVE = "\u001b[38;2;255;59;48m";
 const NEGATIVE = "\u001b[38;2;99;214;139m";
 const DEFAULT_FOREGROUND = "39";
 
-const ANSI_SEQUENCE = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007]*(?:\u0007|\u001b\\)/g;
+const ANSI_SEQUENCE = /(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]|(?:\u001b\]|\u009d)[\s\S]*?(?:\u0007|\u001b\\|\u009c)|(?:\u001b[PX^_]|\u0090|\u0098|\u009e|\u009f)[\s\S]*?(?:\u001b\\|\u009c)/g;
 const NUMBER_TOKEN = /(?<![\w.:-])([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)(%?)(?![\w.:])/g;
 
 function updateForeground(current: string, sequence: string): string {
-  if (!sequence.startsWith("\u001b[") || !sequence.endsWith("m")) return current;
-  const body = sequence.slice(2, -1);
+  const csi = sequence.startsWith("\u001b[") || sequence.startsWith("\u009b");
+  if (!csi || !sequence.endsWith("m")) return current;
+  const body = sequence.slice(sequence.startsWith("\u001b[") ? 2 : 1, -1);
   if (!body) return DEFAULT_FOREGROUND;
   const params = body.split(";").map((part) => part === "" ? 0 : Number(part));
   let foreground = current;
@@ -53,18 +54,61 @@ function colorizeSegment(segment: string, foreground: string): string {
   });
 }
 
-function incompleteAnsiIndex(text: string): number {
-  if (text.endsWith("\u001b")) return text.length - 1;
-
-  const csi = /\u001b\[[0-?]*[ -/]*$/.exec(text);
-  if (csi) return csi.index;
-
-  const oscStart = text.lastIndexOf("\u001b]");
-  if (oscStart >= 0) {
-    const rest = text.slice(oscStart + 2);
-    if (!rest.includes("\u0007") && !rest.includes("\u001b\\")) return oscStart;
+function findCsiEnd(text: string, start: number): number {
+  for (let index = start; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code >= 0x40 && code <= 0x7e) return index + 1;
+    if (code < 0x20 || code > 0x3f) return -1;
   }
+  return -1;
+}
 
+function findStringEnd(text: string, start: number, allowBell: boolean): number {
+  for (let index = start; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (allowBell && code === 0x07) return index + 1;
+    if (code === 0x9c) return index + 1;
+    if (code === 0x1b && text[index + 1] === "\\") return index + 2;
+  }
+  return -1;
+}
+
+function incompleteAnsiIndex(text: string): number {
+  let index = 0;
+  while (index < text.length) {
+    const code = text.charCodeAt(index);
+    if (code === 0x1b) {
+      if (index + 1 >= text.length) return index;
+      const next = text[index + 1];
+      if (next === "[") {
+        const end = findCsiEnd(text, index + 2);
+        if (end < 0) return index;
+        index = end;
+        continue;
+      }
+      if (next === "]" || next === "P" || next === "X" || next === "^" || next === "_") {
+        const end = findStringEnd(text, index + 2, next === "]");
+        if (end < 0) return index;
+        index = end;
+        continue;
+      }
+      index += 2;
+      continue;
+    }
+    if (code === 0x9b) {
+      const end = findCsiEnd(text, index + 1);
+      if (end < 0) return index;
+      index = end;
+      continue;
+    }
+    if (code === 0x9d || code === 0x90 || code === 0x98 || code === 0x9e || code === 0x9f) {
+      const end = findStringEnd(text, index + 1, code === 0x9d);
+      if (end < 0) return index;
+      index = end;
+      continue;
+    }
+    index += 1;
+  }
   return -1;
 }
 

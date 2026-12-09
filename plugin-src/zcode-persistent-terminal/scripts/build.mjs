@@ -67,10 +67,20 @@ const panelHtml = `<!doctype html>
         <div id="session-tabs" class="session-tabs" role="tablist" aria-label="终端会话"></div>
         <div class="terminal-actions">
           <button id="new-session" class="action-button" type="button" aria-label="新建会话">+ NEW</button>
+          <button id="search-terminal" class="action-button" type="button" aria-label="搜索终端输出">FIND</button>
           <button id="clear-screen" class="action-button" type="button">CLEAR</button>
+          <button id="copy-terminal" class="action-button" type="button">COPY</button>
           <button id="close-session" class="action-button" type="button" disabled>CLOSE</button>
         </div>
       </header>
+
+      <div id="search-bar" class="search-bar" hidden>
+        <input id="search-input" class="search-input" type="search" placeholder="搜索终端输出" aria-label="搜索终端输出">
+        <span id="search-status" class="search-status"></span>
+        <button id="search-prev" class="action-button" type="button" aria-label="上一个">↑</button>
+        <button id="search-next" class="action-button" type="button" aria-label="下一个">↓</button>
+        <button id="search-close" class="action-button" type="button" aria-label="关闭搜索">×</button>
+      </div>
 
       <section class="session-heading">
         <div>
@@ -93,11 +103,23 @@ const panelHtml = `<!doctype html>
       <footer class="terminal-statusbar">
         <span class="status-item"><strong>ZCODE</strong> / PERSISTENT</span>
         <span id="status-size" class="status-item">— × —</span>
+        <span id="status-display" class="status-item">TRUECOLOR · U15G · IMG</span>
+        <span id="status-progress" class="status-progress" hidden><span id="status-progress-bar"></span></span>
         <span class="status-item">UTF-8</span>
         <span class="status-connection"><span class="state-dot" aria-hidden="true"></span>MCP CONNECTED</span>
       </footer>
 
       <div id="error-banner" class="error-banner" role="alert" hidden></div>
+      <div id="confirm-overlay" class="confirm-overlay" hidden>
+        <div class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+          <h2 id="confirm-title" class="confirm-title">关闭终端会话？</h2>
+          <p id="confirm-message" class="confirm-message"></p>
+          <div class="confirm-actions">
+            <button id="confirm-cancel" class="action-button" type="button">取消</button>
+            <button id="confirm-accept" class="action-button confirm-danger" type="button">关闭会话</button>
+          </div>
+        </div>
+      </div>
       <div id="loading-overlay" class="loading-overlay">
         <span class="loading-spinner" aria-hidden="true"></span>
         <span id="loading-text">正在连接持久终端…</span>
@@ -139,6 +161,15 @@ const noticePackages = [
   "zod",
   "@xterm/xterm",
   "@xterm/addon-fit",
+  "@xterm/addon-clipboard",
+  "@xterm/addon-image",
+  "@xterm/addon-progress",
+  "@xterm/addon-search",
+  "@xterm/addon-serialize",
+  "@xterm/addon-unicode-graphemes",
+  "@xterm/addon-web-links",
+  "@xterm/addon-webgl",
+  "js-base64",
 ];
 const notices = ["# Third-party notices", ""];
 for (const packageName of noticePackages) {

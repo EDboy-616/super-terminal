@@ -182,7 +182,7 @@ export class TerminalStore {
           TERM: "xterm-256color",
           COLORTERM: "truecolor",
         },
-        useConpty: false,
+        useConpty: true,
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

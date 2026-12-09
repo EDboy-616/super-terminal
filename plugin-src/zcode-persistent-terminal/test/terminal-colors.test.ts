@@ -36,3 +36,32 @@ test("buffers incomplete ANSI sequences across output chunks", () => {
   assert.ok(output.includes("\u001b[31m"));
   assert.ok(output.includes(`${POSITIVE}+1.20\u001b[31m`));
 });
+
+test("preserves C1 CSI sequences and restores their foreground", () => {
+  const output = colorizeSignedNumbers("\u009b31m+1.20\u009b0m -2.30");
+  assert.ok(output.includes("\u009b31m"));
+  assert.ok(output.includes(`${POSITIVE}+1.20\u001b[31m`));
+  assert.ok(output.includes(`${NEGATIVE}-2.30\u001b[39m`));
+});
+
+test("does not color numeric payloads inside OSC image protocols", () => {
+  const input = "\u001b]1337;File=inline=1;width=80;height=40:MTIzNDU2Nzg5MA==\u0007+1.25";
+  const output = colorizeSignedNumbers(input);
+  assert.ok(output.startsWith("\u001b]1337;File=inline=1;width=80;height=40:MTIzNDU2Nzg5MA==\u0007"));
+  assert.ok(output.includes(`${POSITIVE}+1.25`));
+});
+
+test("does not color numeric payloads inside DCS SIXEL sequences", () => {
+  const input = "\u001bP0;1;0q#0;2;100;100;100#1~+1.25\u001b\\-2.50";
+  const output = colorizeSignedNumbers(input);
+  assert.ok(output.startsWith("\u001bP0;1;0q#0;2;100;100;100#1~+1.25\u001b\\"));
+  assert.ok(output.includes(`${NEGATIVE}-2.50`));
+});
+
+test("buffers incomplete DCS sequences across output chunks", () => {
+  const colorizer = new TerminalNumberColorizer();
+  assert.equal(colorizer.write("before\u001bP0;1;0q#0;2;100"), "before");
+  const output = colorizer.write(";100;100#1~\u001b\\+1.25");
+  assert.ok(output.startsWith("\u001bP0;1;0q#0;2;100;100;100#1~\u001b\\"));
+  assert.ok(output.includes(`${POSITIVE}+1.25`));
+});

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
@@ -7,7 +8,8 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 const sourceRoot = fileURLToPath(new URL("..", import.meta.url));
 const stageRoot = resolve(sourceRoot, "../../plugins/zcode-persistent-terminal");
 const serverPath = resolve(stageRoot, "runtime/server.mjs");
-const panelUri = "ui://zcode-persistent-terminal/panel.html";
+const pluginManifest = JSON.parse(readFileSync(resolve(stageRoot, ".zcode-plugin/plugin.json"), "utf8"));
+const panelUri = `ui://zcode-persistent-terminal/panel-${pluginManifest.version}.html`;
 const stateUri = "ui://zcode-persistent-terminal/state.json";
 
 const env = Object.fromEntries(
@@ -77,6 +79,15 @@ try {
   assert.match(panelText, /持久终端/);
   assert.match(panelText, /session-tabs/);
   assert.match(panelText, /PERSISTENT TERMINAL/);
+  assert.match(panelText, /id="confirm-overlay"/);
+  assert.match(panelText, /id="confirm-cancel"/);
+  assert.match(panelText, /id="confirm-accept"/);
+  assert.match(panelText, /id="search-bar"/);
+  assert.match(panelText, /id="search-input"/);
+  assert.match(panelText, /id="copy-terminal"/);
+  assert.match(panelText, /id="status-progress"/);
+  assert.match(panelText, /id="status-display"/);
+  assert.ok(!panelText.includes("window.confirm"));
   assert.ok(!panelText.includes("session-select"));
   assert.ok(Buffer.byteLength(panelText, "utf8") < 4 * 1024 * 1024);
 
