@@ -432,6 +432,13 @@ async function main() {
     });
     console.log("[ok] terminal-core: npm ci, typecheck, test, build, test:smoke");
 
+    await run(process.execPath, ["scripts/verify-integration-contract.mjs"], {
+      cwd: copyRoot,
+      env,
+      label: "node scripts/verify-integration-contract.mjs",
+    });
+    console.log("[ok] Agent integration contract");
+
     const pluginPackage = await verifyPackage({
       npmCli,
       copyRoot,

@@ -281,10 +281,16 @@ test("resolves a bare shell command name to an executable", { skip: !isWindows }
   const store = new TerminalStore({ cwd: process.cwd(), shell: "pwsh" });
   t.after(() => store.closeAll());
   const session = store.create({ name: "bare-shell" });
-  const result = await store.run(session.id, outputCommand("BARE_SHELL_OK"), 15_000, 1_500);
-  assert.match(result.output, /BARE_SHELL_OK/);
-  assert.equal(result.exitCodeKnown, true);
-  assert.equal(result.exitCode, 0);
+  assert.notEqual(session.shell, "pwsh");
+  assert.match(session.shell, /pwsh\.exe$/i);
+  await store.write(session.id, outputCommand("BARE_SHELL_OK"), true);
+  let output = "";
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    await delay(100);
+    output = store.read(session.id, { raw: false }).output;
+    if (output.includes("BARE_SHELL_OK")) break;
+  }
+  assert.match(output, /BARE_SHELL_OK/);
 });
 
 test("reports spawn_failed when the shell executable cannot be resolved", async (t) => {

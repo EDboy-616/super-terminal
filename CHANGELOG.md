@@ -9,6 +9,7 @@
 - 新增三平台 CI 矩阵：Windows/macOS/Linux × Node 20/22/24 × terminal-core/插件。
 - 新增干净安装验证：临时工作树、锁定依赖安装、完整检查、core tarball consumer 安装和 BUILD 哈希校验。
 - 新增 Playwright 浏览器 E2E：面板加载、会话切换、新建/关闭、搜索、重连回放、错误状态和剪贴板。
+- 新增协议无关的 Agent 集成契约文档与机器校验脚本；真实认证适配器 E2E 改为可选验证。
 - 完善 Qoder、Claude Code、DeepSeek Harness E2E 的临时配置隔离、认证预检和跨平台 Shell。
 - 新增 `v*` tag 触发的 GitHub Release 工作流，在 Windows、macOS、Linux 上构建并执行完整校验。
 - 发布产物包含 terminal-core tarball、ZCode 插件 zip、`release-manifest.json` 与 `SHA256SUMS`。
