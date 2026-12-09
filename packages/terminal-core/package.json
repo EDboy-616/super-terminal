@@ -9,12 +9,14 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "scripts/fix-node-pty-permissions.mjs"
   ],
   "scripts": {
+    "postinstall": "node scripts/fix-node-pty-permissions.mjs",
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --test-force-exit test/terminal-store.test.ts",
+    "test": "node --import tsx --test --test-force-exit test/terminal-store.test.ts",
     "test:smoke": "node test/mcp-smoke.mjs",
     "check": "npm run typecheck && npm test && npm run build && npm run test:smoke"
   },
@@ -27,6 +29,7 @@
     "@modelcontextprotocol/client": "2.4.0",
     "@types/node": "24.10.0",
     "esbuild": "0.28.2",
+    "tsx": "^4.23.15",
     "typescript": "5.9.3"
   },
   "engines": {

@@ -2,13 +2,16 @@
 
 # ⚡ Super Terminal
 
-### 超级终端 · 为 ZCode 打造的持久 PTY 终端插件
+### 超级终端 · 协议无关的持久 PTY 终端
 
-在右侧打开一个真正可交互的终端，让 Agent 与你共享同一个会话。  
+当前通过 **MCP stdio + TerminalStore 语义** 接入 Agent；ZCode 插件提供右侧面板的宿主参考实现。
+
 **不是命令日志，也不是一次性 Shell——关闭面板、重连宿主，进程和输出都还在。**
 
+> 新 Agent 接入、gateway 映射、工具契约和测试分层见 [Agent 集成契约](docs/agent-integration.md)。
+
 ![ZCode Plugin](https://img.shields.io/badge/ZCode-Plugin-0A84FF)
-![Version](https://img.shields.io/badge/version-0.4.9-2EA043)
+![Version](https://img.shields.io/badge/version-0.5.0--beta.1-2EA043)
 ![Windows](https://img.shields.io/badge/Windows-x64%20%7C%20arm64-0078D6?logo=windows&logoColor=white)
 ![PowerShell](https://img.shields.io/badge/PowerShell-7-5391FE?logo=powershell&logoColor=white)
 ![MCP Apps](https://img.shields.io/badge/MCP-Apps-8B5CF6)
@@ -19,7 +22,7 @@
 
 ## ✨ 为什么做这个
 
-ZCode 的 Agent 可以执行命令，但普通工具调用通常缺少一个**持续存在、可见、可交互**的终端环境。
+Agent 可以执行命令，但普通工具调用通常缺少一个**持续存在、可见、可交互**的终端环境。
 
 **Super Terminal** 把两者连接起来：
 
@@ -39,7 +42,7 @@ ZCode 的 Agent 可以执行命令，但普通工具调用通常缺少一个**�
 | --- | --- |
 | 🖥️ **右侧终端面板** | 基于 MCP Apps 与 xterm.js，可手动或由 Agent 自动激活 |
 | ⚡ **真正 PTY** | 不是 `stdout` 管道模拟，支持 ANSI、光标和交互式程序 |
-| 🧠 **Agent 可控** | 创建、切换、写入、执行、读取、缩放和关闭会话 |
+| 🧠 **Agent 可控** | 创建、切换、写入、执行、读取和关闭会话；面板视口同步 PTY 尺寸 |
 | 🔁 **会话持久** | 面板重连后保留进程、工作目录与输出历史 |
 | 🗂️ **多会话** | 每个会话拥有独立 PTY、目录和滚动缓冲区 |
 | 📡 **增量读取** | 通过输出序号只拉取新内容，避免重复上下文 |
@@ -58,20 +61,31 @@ ZCode 的 Agent 可以执行命令，但普通工具调用通常缺少一个**�
 ## 🧩 工作方式
 
 ```text
-┌──────────────────────┐        MCP Tools        ┌──────────────────────┐
-│  ZCode Chat / Agent  │ ──────────────────────▶ │  Terminal MCP Server │
-└──────────────────────┘                         └──────────┬───────────┘
-                                                            │
-                                      ui://.../panel.html    │ node-pty
-                                                            ▼
-┌──────────────────────┐                         ┌──────────────────────┐
-│  右侧 xterm.js 面板  │ ◀────── 输出 / 状态 ─────│  PowerShell 7 PTY    │
-└──────────────────────┘                         └──────────────────────┘
+┌──────────────────────┐   MCP stdio / 未来 gateway   ┌──────────────────────┐
+│ Agent / 宿主 / 插件   │ ───────────────────────────▶ │ Terminal MCP Server │
+└──────────────────────┘                              │  + TerminalStore    │
+                                                     └──────────┬───────────┘
+                                                                │ node-pty
+                                                     ┌──────────▼───────────┐
+                                                     │ PowerShell 7 / POSIX │
+                                                     └──────────────────────┘
+
+┌──────────────────────┐        ui://（仅 ZCode 参考实现）
+│  右侧 xterm.js 面板  │ ◀──────────────────────────────┘
+└──────────────────────┘
 ```
 
-面板与 Agent 操作的是**同一个服务端会话所有者**，不会出现“面板一个 Shell、Agent 另一个 Shell”的状态分裂。
+稳定边界是 **MCP stdio 工具契约 + `TerminalStore` 语义**。ZCode 面板与 Agent 操作的是同一个服务端会话所有者；其他 Agent 不需要面板，也不应复制 PTY 管理。多个 stdio 服务进程各自拥有独立 `TerminalStore`，跨 Agent、跨进程共享需要未来 Daemon。
 
-## 📦 安装
+## Agent 接入
+
+- **通用 MCP stdio**：直接使用 `packages/terminal-core/`，当前稳定路径。
+- **ZCode 插件**：增加右侧面板、`terminal_open_panel` 和 UI 资源，是宿主参考实现，不是唯一接入方式。
+- **其他协议**：通过 gateway 映射同一工具契约；未来 Daemon/WebSocket/HTTP 是扩展点，当前未实现。
+
+完整步骤、安全边界和测试分层见 [Agent 集成契约](docs/agent-integration.md)。
+
+## 📦 ZCode 面板安装（可选参考实现）
 
 ### 从本仓库安装
 
@@ -89,7 +103,7 @@ ZCode 的 Agent 可以执行命令，但普通工具调用通常缺少一个**�
 
 > 可以整体移动 `plugins` 目录，但不要只移动 `zcode-persistent-terminal` 子目录；`marketplace.json` 与插件目录必须保持同级。
 
-## 🎮 第一次使用
+## 🎮 ZCode 面板第一次使用
 
 新建一个 ZCode 任务，发送：
 
@@ -118,29 +132,32 @@ ZCode 的 Agent 可以执行命令，但普通工具调用通常缺少一个**�
 
 ## 🛠️ Agent 工具
 
+核心稳定契约是下表除 `terminal_open_panel` 外的 8 个工具；完整参数、结果和错误形态见 [Agent 集成契约](docs/agent-integration.md#2-mcp-工具契约)。
+
 | 工具 | 用途 |
 | --- | --- |
-| `terminal_open_panel` | 打开或聚焦右侧终端面板 |
+| `terminal_open_panel` | ZCode 插件专属：打开或聚焦右侧终端面板 |
 | `terminal_create_session` | 创建并激活新的终端会话 |
 | `terminal_list_sessions` | 列出会话、目录、状态与当前会话 |
 | `terminal_activate_session` | 切换面板与工具默认使用的会话 |
 | `terminal_write` | 写入文本或控制字符，可附加回车 |
-| `terminal_run` | 执行命令并等待输出稳定或超时 |
-| `terminal_read` | 读取输出，支持增量与 ANSI 过滤 |
+| `terminal_run` | 串行执行命令，返回 `quiet/timeout/cancelled` 生命周期；默认 Shell 捕获退出码 |
+| `terminal_read` | 读取已有会话输出，支持增量与 ANSI 过滤；无会话时报错，不隐式创建 |
 | `terminal_resize` | 将 PTY 尺寸同步到面板视口 |
-| `terminal_close_session` | 终止并移除会话 |
+| `terminal_close_session` | 终止进程树并移除会话 |
 
 ## 🧱 项目结构
 
 ```text
 .
 ├── docs/
+│   ├── agent-integration.md     # 协议无关 Agent 集成契约
 │   └── images/
 │       └── terminal-index-dark.png
 ├── adapters/
-│   ├── claude-code/           # Claude Code 注册与真实 Agent E2E
-│   ├── deep-harness/          # DeepSeek Harness MCP Client 适配
-│   └── qoder/                 # Qoder stdio MCP 适配
+│   ├── claude-code/           # 可选的 Claude Code stdio 参考适配器
+│   ├── deep-harness/          # 可选的 DeepSeek Harness MCP Client 适配
+│   └── qoder/                 # 可选的 Qoder stdio 参考适配器
 ├── scripts/
 │   ├── setup-claude-code.mjs
 │   ├── setup-deep-harness.mjs
@@ -156,7 +173,7 @@ ZCode 的 Agent 可以执行命令，但普通工具调用通常缺少一个**�
 │       ├── src/                 # 便携 MCP 服务与多会话 PTY 核心
 │       ├── test/                # 四会话并发与 stdio 冒烟测试
 │       ├── scripts/build.mjs
-│       └── README.md            # Claude Code / Cursor / 通用 MCP 接入
+│       └── README.md            # 通用 MCP stdio 接入
 ├── plugins/
 │   ├── marketplace.json         # 本地 ZCode 插件市场
 │   └── zcode-persistent-terminal/
@@ -171,41 +188,36 @@ ZCode 的 Agent 可以执行命令，但普通工具调用通常缺少一个**�
 
 ## 🧭 便携 MCP 核心
 
-`packages/terminal-core/` 是不依赖 ZCode UI 的通用 MCP 服务，支持多个 Agent 客户端通过 stdio 接入，并可并行管理多个 PTY 会话。
+`packages/terminal-core/` 是不依赖 ZCode UI 的通用 MCP stdio 服务。它拥有唯一的 `TerminalStore`，管理多个并行 PTY 会话；当前稳定边界就是这套工具和会话语义。
 
-```powershell
+```pwsh
 npm install -g .\packages\terminal-core
 persistent-terminal-mcp --workspace "D:\Projects\demo" --max-sessions 12
 ```
 
-Claude Code 示例：
+Claude Code 配置示例：
 
-```powershell
+```pwsh
 claude mcp add persistent-terminal -- persistent-terminal-mcp --workspace "D:\Projects\demo"
 ```
 
-当前阶段已完成：通用工具、四会话并发隔离、MCP stdio 冒烟测试。Web UI 与跨 Agent 共享 Daemon 属于后续阶段。
+其他支持 MCP stdio 的 Agent 使用相同服务，不需要 ZCode 插件。只支持其他协议的 Agent 应通过 gateway 映射同一契约，不要复制 PTY 管理。Terminal Daemon、WebSocket 和 HTTP 当前未实现。
 
-Claude Code 适配器位于 `adapters/claude-code/`：
+### 可选参考适配器
 
-```powershell
+| 适配器 | 说明 |
+| --- | --- |
+| [Claude Code](adapters/claude-code/README.md) | stdio MCP 注册与可选真实 Agent E2E |
+| [DeepSeek Harness](adapters/deep-harness/README.md) | MCP Client 插件注册与可选真实 Agent E2E |
+| [Qoder](adapters/qoder/README.md) | stdio MCP 注册与可选真实 Agent E2E |
+
+```pwsh
 node scripts/setup-claude-code.mjs --workspace "D:\Projects\demo"
-node adapters/claude-code/test/e2e.mjs
-```
-
-DeepSeek Harness：
-
-```powershell
 node scripts/setup-deep-harness.mjs --workspace "D:\Projects\demo" --profile headless
-node adapters/deep-harness/test/e2e.mjs
-```
-
-Qoder：
-
-```powershell
 node scripts/setup-qoder.mjs --workspace "D:\Projects\demo" --scope local
-node adapters/qoder/test/e2e.mjs
 ```
+
+三个适配器都是可选参考，不是唯一接入方式。真实认证 E2E 需要对应 runtime 和凭据，缺少时会跳过；**真实登录成功不是发布门禁**。契约 smoke 和分层测试要求见 [Agent 集成契约](docs/agent-integration.md#6-测试分层与发布门禁)。
 
 ## 💻 开发与构建
 
@@ -213,16 +225,23 @@ node adapters/qoder/test/e2e.mjs
 
 ```bash
 cd plugin-src/zcode-persistent-terminal
-npm install
+npm ci
 npm run check
 ```
 
-`npm run check` 会依次执行：
+仓库根目录还可执行核心契约校验：
 
-1. TypeScript 类型检查
-2. 真实 PowerShell PTY 单元测试
-3. 服务端与面板构建
-4. MCP stdio 端到端冒烟测试
+```pwsh
+npm --prefix packages/terminal-core run check
+node scripts/verify-integration-contract.mjs
+node scripts/verify-clean-install.mjs
+npm --prefix plugin-src/zcode-persistent-terminal/e2e ci
+npm --prefix plugin-src/zcode-persistent-terminal/e2e test
+```
+
+`packages/terminal-core` 的 `npm run check` 会依次执行 TypeScript 类型检查、真实 PowerShell PTY 单元测试、构建和 MCP stdio 端到端冒烟测试。ZCode 插件的 `npm run check` 额外覆盖面板构建与宿主相关测试。
+
+真实 Qoder / Claude Code / DSH Agent E2E 是可选验证，不是核心契约 smoke 的替代品，也不是发布门禁。
 
 构建结果输出到：
 
@@ -235,13 +254,14 @@ plugins/zcode-persistent-terminal/
 | 检查项 | 状态 |
 | --- | --- |
 | TypeScript 类型检查 | ✅ 通过 |
+| 三平台 CI 矩阵 | ✅ 已配置，首次 GitHub Runner 结果待确认 |
+| 干净安装与打包验证 | ✅ 本地通过 |
+| 浏览器 E2E（Playwright/Chromium） | ✅ 8/8 通过 |
 | PTY 创建、执行、增量读取 | ✅ 通过 |
 | 多会话隔离与输出上限 | ✅ 通过 |
-| 便携 MCP 四会话并发 | ✅ 通过 |
-| Claude Code 注册与真实 Agent E2E | ✅ 通过 |
-| DeepSeek Harness 注册与真实 Agent E2E | ✅ 通过 |
-| Qoder MCP 注册与连接 | ✅ 通过 |
-| Qoder 真实 Agent E2E | 🟡 等待 Qoder 登录 |
+| 便携 MCP 核心契约 smoke | ✅ 通过 |
+| Qoder / Claude Code / DSH 协议适配 | ✅ 已提供可选参考适配器 |
+| 真实 Agent E2E（需 runtime + 凭据） | 🟡 可选；跳过不阻断发布 |
 | MCP 工具与 HTML 资源加载 | ✅ 通过 |
 | ZCode 实际安装与右侧面板 | ✅ 已验证 |
 | 面板重连后的会话持久性 | ✅ 已验证 |
@@ -253,18 +273,29 @@ plugins/zcode-persistent-terminal/
 
 ### 持久性边界
 
-终端会话在插件 MCP 服务进程存活期间持续存在：
+终端会话在拥有它的 MCP 服务进程存活期间持续存在：
 
 - ✅ 关闭 / 重开面板不会销毁会话
 - ✅ Agent 轮次切换不会销毁会话
 - ✅ 宿主重连后仍保留进程与输出
-- ❌ ZCode 或插件服务重启后不会保留
+- ❌ MCP 服务进程重启后不会保留
+- ❌ 多个独立 stdio 服务进程不会自动共享会话
+
+### 会话与执行边界
+
+- 同一会话的写入、执行、缩放和关闭操作按调用顺序串行；不同会话仍可并行。
+- `terminal_run` 的 `quiet` 只表示输出暂时稳定，不代表命令已经完成；`timeout` 只停止等待，不会自动终止命令。默认 Shell 会返回 `exitCode/exitCodeKnown`，不支持的 Shell 明确返回未知。
+- Windows 默认使用 PowerShell 7，并明确拒绝 `powershell.exe` / Windows PowerShell 5.1。
+- PTY 只继承系统必要环境变量白名单，不默认继承 API Key、Token 等宿主变量；程序化接入可通过 `env` 显式追加。
+- 关闭会话会等待进程树清理：Windows 使用 `taskkill /T /F`，Unix 使用进程组 `SIGTERM`，超时后 `SIGKILL`。
 
 ### 安全提醒
 
-终端工具等价于在运行 ZCode 的机器上执行命令。写入、执行和关闭会话的工具已标记为 `destructive`。
+终端工具等价于在运行终端服务的用户权限下执行命令。写入、执行和关闭会话的工具已标记为 `destructive`，会创建或操作 PTY 的工具标记为 open world。注解是宿主提示，不是授权或沙箱；`cwd` 也不是目录隔离。
 
-请只安装可信来源的插件，并在分享或部署前审查源码与构建产物。
+其他协议必须通过 gateway/daemon 映射同一契约，不得复制 PTY 管理。未来 gateway/daemon 还需要自行实现鉴权、会话 ACL、限流、审计和密钥治理；当前核心不提供这些能力。
+
+请只安装可信来源的插件或适配器，并在分享或部署前审查源码与构建产物。
 
 ---
 

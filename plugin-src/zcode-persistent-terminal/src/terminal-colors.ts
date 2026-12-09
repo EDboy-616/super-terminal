@@ -1,6 +1,7 @@
 const POSITIVE = "\u001b[38;2;255;59;48m";
 const NEGATIVE = "\u001b[38;2;99;214;139m";
 const DEFAULT_FOREGROUND = "39";
+const MAX_PENDING_ANSI_BYTES = 64 * 1024;
 
 const ANSI_SEQUENCE = /(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]|(?:\u001b\]|\u009d)[\s\S]*?(?:\u0007|\u001b\\|\u009c)|(?:\u001b[PX^_]|\u0090|\u0098|\u009e|\u009f)[\s\S]*?(?:\u001b\\|\u009c)/g;
 const NUMBER_TOKEN = /(?<![\w.:-])([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)(%?)(?![\w.:])/g;
@@ -137,7 +138,12 @@ export class TerminalNumberColorizer {
     this.pending = "";
     const incomplete = incompleteAnsiIndex(combined);
     if (incomplete >= 0) {
-      this.pending = combined.slice(incomplete);
+      const pending = combined.slice(incomplete);
+      if (pending.length > MAX_PENDING_ANSI_BYTES) {
+        this.pending = "";
+        return colorizeSignedNumbers(combined.slice(0, incomplete)) + pending.slice(-MAX_PENDING_ANSI_BYTES);
+      }
+      this.pending = pending;
       return colorizeSignedNumbers(combined.slice(0, incomplete));
     }
     return colorizeSignedNumbers(combined);

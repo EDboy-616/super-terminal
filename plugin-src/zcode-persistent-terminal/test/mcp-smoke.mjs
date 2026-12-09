@@ -72,6 +72,17 @@ try {
   assert.equal(openPanel?._meta?.ui?.surface, "terminal");
   assert.deepEqual(openPanel?._meta?.ui?.visibility, ["model", "app"]);
   assert.equal(openPanel?._meta?.["openai/ui"]?.preferredModelDisplayMode, "fullscreen");
+  const readTool = tools.find((tool) => tool.name === "terminal_read");
+  const runTool = tools.find((tool) => tool.name === "terminal_run");
+  const writeTool = tools.find((tool) => tool.name === "terminal_write");
+  assert.equal(readTool?.annotations?.readOnlyHint, true);
+  assert.equal(readTool?.annotations?.openWorldHint, false);
+  assert.equal(runTool?.annotations?.openWorldHint, true);
+  assert.equal(writeTool?.annotations?.openWorldHint, true);
+
+  const emptyRead = await client.callTool({ name: "terminal_read", arguments: {} });
+  assert.equal(emptyRead.isError, true);
+  assert.equal(emptyRead.structuredContent?.error?.code, "session_not_found");
 
   const panel = await client.readResource({ uri: panelUri });
   const panelText = panel.contents[0]?.text || "";
@@ -110,6 +121,11 @@ try {
   });
   assert.ok(!run.isError, textOf(run));
   assert.match(textOf(run), /ZCODE_MCP_TERMINAL_OK/);
+  assert.equal(run.structuredContent?.completion, "quiet");
+  assert.equal(run.structuredContent?.timedOut, false);
+  assert.equal(run.structuredContent?.exitCodeKnown, true);
+  assert.equal(run.structuredContent?.exitCode, 0);
+  assert.ok(run.structuredContent?.commandId);
 
   const listed = await client.callTool({ name: "terminal_list_sessions", arguments: {} });
   assert.ok(!listed.isError, textOf(listed));

@@ -1611,8 +1611,8 @@ function emoji() {
 }
 var ipv4 = /^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])$/;
 var ipv6 = /^(([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,7}:|([0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,5}(:[0-9a-fA-F]{1,4}){1,2}|([0-9a-fA-F]{1,4}:){1,4}(:[0-9a-fA-F]{1,4}){1,3}|([0-9a-fA-F]{1,4}:){1,3}(:[0-9a-fA-F]{1,4}){1,4}|([0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:((:[0-9a-fA-F]{1,4}){1,6})|:((:[0-9a-fA-F]{1,4}){1,7}|:))$/;
-var mac = (delimiter) => {
-  const escapedDelim = escapeRegex(delimiter ?? ":");
+var mac = (delimiter2) => {
+  const escapedDelim = escapeRegex(delimiter2 ?? ":");
   return new RegExp(`^(?:[0-9A-F]{2}${escapedDelim}){5}[0-9A-F]{2}$|^(?:[0-9a-f]{2}${escapedDelim}){5}[0-9a-f]{2}$`);
 };
 var cidrv4 = /^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\/([0-9]|[1-2][0-9]|3[0-2])$/;
@@ -17708,14 +17708,14 @@ function inputRequiredRoundsExceededMessage(method, maxRounds) {
   return `Multi-round-trip request '${method}' still required input after ${maxRounds} rounds (inputRequired.maxRounds)`;
 }
 function sleep(ms, signal) {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve2, reject) => {
     if (signal?.aborted) {
       reject(signal.reason instanceof SdkError ? signal.reason : new SdkError(SdkErrorCode.RequestTimeout, String(signal.reason)));
       return;
     }
     const timer = setTimeout(() => {
       signal?.removeEventListener("abort", onAbort);
-      resolve();
+      resolve2();
     }, ms);
     const onAbort = () => {
       clearTimeout(timer);
@@ -18511,7 +18511,7 @@ var Protocol = class {
     const flowStartedAt = Date.now();
     let onAbort;
     let cleanupMessageId;
-    return new Promise((resolve, reject) => {
+    return new Promise((resolve2, reject) => {
       const earlyReject = (error46) => {
         reject(error46);
       };
@@ -18580,7 +18580,7 @@ var Protocol = class {
         }
         if (decoded.kind === "invalid") return reject(decoded.error);
         if (decoded.kind === "input_required") {
-          if (options?.allowInputRequired === true) return resolve(manualInputRequiredValue(decoded));
+          if (options?.allowInputRequired === true) return resolve2(manualInputRequiredValue(decoded));
           const flow = {
             codec: codec2,
             request,
@@ -18592,11 +18592,11 @@ var Protocol = class {
               params
             }, resultSchema, legOptions)
           };
-          return resolve(this._resolveNonCompleteResult(decoded, flow));
+          return resolve2(this._resolveNonCompleteResult(decoded, flow));
         }
         const result = decoded.result;
         validateStandardSchema(resultSchema, result).then((parseResult) => {
-          if (parseResult.success) resolve(parseResult.data);
+          if (parseResult.success) resolve2(parseResult.data);
           else reject(new SdkError(SdkErrorCode.InvalidResult, `Invalid result for ${request.method}: ${parseResult.error}`));
         }, reject);
       });
@@ -19320,9 +19320,9 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
       const rhs = this.rhs === void 0 ? "" : ` = ${this.rhs}`;
       return `${varKind} ${this.name}${rhs};` + _n;
     }
-    optimizeNames(names, constants) {
+    optimizeNames(names, constants2) {
       if (!names[this.name.str]) return;
-      if (this.rhs) this.rhs = optimizeExpr(this.rhs, names, constants);
+      if (this.rhs) this.rhs = optimizeExpr(this.rhs, names, constants2);
       return this;
     }
     get names() {
@@ -19339,9 +19339,9 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
     render({ _n }) {
       return `${this.lhs} = ${this.rhs};` + _n;
     }
-    optimizeNames(names, constants) {
+    optimizeNames(names, constants2) {
       if (this.lhs instanceof code_1.Name && !names[this.lhs.str] && !this.sideEffects) return;
-      this.rhs = optimizeExpr(this.rhs, names, constants);
+      this.rhs = optimizeExpr(this.rhs, names, constants2);
       return this;
     }
     get names() {
@@ -19400,8 +19400,8 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
     optimizeNodes() {
       return `${this.code}` ? this : void 0;
     }
-    optimizeNames(names, constants) {
-      this.code = optimizeExpr(this.code, names, constants);
+    optimizeNames(names, constants2) {
+      this.code = optimizeExpr(this.code, names, constants2);
       return this;
     }
     get names() {
@@ -19427,12 +19427,12 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
       }
       return nodes.length > 0 ? this : void 0;
     }
-    optimizeNames(names, constants) {
+    optimizeNames(names, constants2) {
       const { nodes } = this;
       let i = nodes.length;
       while (i--) {
         const n = nodes[i];
-        if (n.optimizeNames(names, constants)) continue;
+        if (n.optimizeNames(names, constants2)) continue;
         subtractNames(names, n.names);
         nodes.splice(i, 1);
       }
@@ -19479,11 +19479,11 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
       if (cond === false || !this.nodes.length) return void 0;
       return this;
     }
-    optimizeNames(names, constants) {
+    optimizeNames(names, constants2) {
       var _a2;
-      this.else = (_a2 = this.else) === null || _a2 === void 0 ? void 0 : _a2.optimizeNames(names, constants);
-      if (!(super.optimizeNames(names, constants) || this.else)) return;
-      this.condition = optimizeExpr(this.condition, names, constants);
+      this.else = (_a2 = this.else) === null || _a2 === void 0 ? void 0 : _a2.optimizeNames(names, constants2);
+      if (!(super.optimizeNames(names, constants2) || this.else)) return;
+      this.condition = optimizeExpr(this.condition, names, constants2);
       return this;
     }
     get names() {
@@ -19505,9 +19505,9 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
     render(opts) {
       return `for(${this.iteration})` + super.render(opts);
     }
-    optimizeNames(names, constants) {
-      if (!super.optimizeNames(names, constants)) return;
-      this.iteration = optimizeExpr(this.iteration, names, constants);
+    optimizeNames(names, constants2) {
+      if (!super.optimizeNames(names, constants2)) return;
+      this.iteration = optimizeExpr(this.iteration, names, constants2);
       return this;
     }
     get names() {
@@ -19542,9 +19542,9 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
     render(opts) {
       return `for(${this.varKind} ${this.name} ${this.loop} ${this.iterable})` + super.render(opts);
     }
-    optimizeNames(names, constants) {
-      if (!super.optimizeNames(names, constants)) return;
-      this.iterable = optimizeExpr(this.iterable, names, constants);
+    optimizeNames(names, constants2) {
+      if (!super.optimizeNames(names, constants2)) return;
+      this.iterable = optimizeExpr(this.iterable, names, constants2);
       return this;
     }
     get names() {
@@ -19583,11 +19583,11 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
       (_b = this.finally) === null || _b === void 0 || _b.optimizeNodes();
       return this;
     }
-    optimizeNames(names, constants) {
+    optimizeNames(names, constants2) {
       var _a2, _b;
-      super.optimizeNames(names, constants);
-      (_a2 = this.catch) === null || _a2 === void 0 || _a2.optimizeNames(names, constants);
-      (_b = this.finally) === null || _b === void 0 || _b.optimizeNames(names, constants);
+      super.optimizeNames(names, constants2);
+      (_a2 = this.catch) === null || _a2 === void 0 || _a2.optimizeNames(names, constants2);
+      (_b = this.finally) === null || _b === void 0 || _b.optimizeNames(names, constants2);
       return this;
     }
     get names() {
@@ -19836,7 +19836,7 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
   function addExprNames(names, from) {
     return from instanceof code_1._CodeOrName ? addNames(names, from.names) : names;
   }
-  function optimizeExpr(expr, names, constants) {
+  function optimizeExpr(expr, names, constants2) {
     if (expr instanceof code_1.Name) return replaceName(expr);
     if (!canOptimize(expr)) return expr;
     return new code_1._Code(expr._items.reduce((items, c) => {
@@ -19846,13 +19846,13 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
       return items;
     }, []));
     function replaceName(n) {
-      const c = constants[n.str];
+      const c = constants2[n.str];
       if (c === void 0 || names[n.str] !== 1) return n;
       delete names[n.str];
       return c;
     }
     function canOptimize(e) {
-      return e instanceof code_1._Code && e._items.some((c) => c instanceof code_1.Name && names[c.str] === 1 && constants[c.str] !== void 0);
+      return e instanceof code_1._Code && e._items.some((c) => c instanceof code_1.Name && names[c.str] === 1 && constants2[c.str] !== void 0);
     }
   }
   function subtractNames(names, from) {
@@ -21512,7 +21512,7 @@ var require_compile = /* @__PURE__ */ __commonJSMin(((exports) => {
     ref = (0, resolve_1.resolveUrl)(this.opts.uriResolver, baseId, ref);
     const schOrFunc = root.refs[ref];
     if (schOrFunc) return schOrFunc;
-    let _sch = resolve.call(this, root, ref);
+    let _sch = resolve2.call(this, root, ref);
     if (_sch === void 0) {
       const schema = (_a2 = root.localRefs) === null || _a2 === void 0 ? void 0 : _a2[ref];
       const { schemaId } = this.opts;
@@ -21538,7 +21538,7 @@ var require_compile = /* @__PURE__ */ __commonJSMin(((exports) => {
   function sameSchemaEnv(s1, s2) {
     return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
   }
-  function resolve(root, ref) {
+  function resolve2(root, ref) {
     let sch;
     while (typeof (sch = this.refs[ref]) == "string") ref = sch;
     return sch || this.schemas[ref] || resolveSchema.call(this, root, ref);
@@ -22233,7 +22233,7 @@ var require_fast_uri = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     else if (typeof uri === "object") uri = parse3(serialize(uri, options), options);
     return uri;
   }
-  function resolve(baseURI, relativeURI, options) {
+  function resolve2(baseURI, relativeURI, options) {
     const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
     const { parsed: baseParsed, malformedAuthorityOrPort: baseMalformed, malformedPercentEncoding: baseMalformedPercentEncoding, malformedSchemeSpecific: baseMalformedSchemeSpecific, malformedHost: baseMalformedHost, malformedScheme: baseMalformedScheme } = parseWithStatus(baseURI, schemelessOptions);
     const { parsed: relativeParsed, malformedAuthorityOrPort: relativeMalformed, malformedPercentEncoding: relativeMalformedPercentEncoding, malformedSchemeSpecific: relativeMalformedSchemeSpecific, malformedHost: relativeMalformedHost, malformedScheme: relativeMalformedScheme } = parseWithStatus(relativeURI, schemelessOptions);
@@ -22515,7 +22515,7 @@ var require_fast_uri = /* @__PURE__ */ __commonJSMin(((exports, module) => {
   const fastUri = {
     SCHEMES,
     normalize,
-    resolve,
+    resolve: resolve2,
     resolveComponent,
     equal,
     serialize,
@@ -26386,15 +26386,15 @@ var PerRequestHTTPServerTransport = class {
     };
     if (isJSONRPCRequest(message)) {
       this._requestId = message.id;
-      let resolve;
+      let resolve2;
       let reject;
       const promise2 = new Promise((promiseResolve, promiseReject) => {
-        resolve = promiseResolve;
+        resolve2 = promiseResolve;
         reject = promiseReject;
       });
       this._deferredResponse = {
         promise: promise2,
-        resolve,
+        resolve: resolve2,
         reject,
         settled: false
       };
@@ -28041,7 +28041,7 @@ var StdioServerTransport = class {
   }
   send(message) {
     if (this._closed) return Promise.reject(/* @__PURE__ */ new Error("StdioServerTransport is closed"));
-    return new Promise((resolve, reject) => {
+    return new Promise((resolve2, reject) => {
       const json2 = serializeMessage(message);
       let settled = false;
       const onError = (error46) => {
@@ -28056,14 +28056,14 @@ var StdioServerTransport = class {
         settled = true;
         this._stdout.off("error", onError);
         this._stdout.off("drain", onDrain);
-        resolve();
+        resolve2();
       };
       this._stdout.once("error", onError);
       if (this._stdout.write(json2)) {
         if (settled) return;
         settled = true;
         this._stdout.off("error", onError);
-        resolve();
+        resolve2();
       } else if (!settled) this._stdout.once("drain", onDrain);
     });
   }
@@ -28071,7 +28071,9 @@ var StdioServerTransport = class {
 
 // src/terminal-store.ts
 import nodePty from "node-pty";
-import { existsSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { accessSync, constants, existsSync } from "node:fs";
+import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 var TerminalError = class extends Error {
   code;
@@ -28082,13 +28084,56 @@ var TerminalError = class extends Error {
   }
 };
 var DEFAULT_MAX_OUTPUT_BYTES = 1024 * 1024;
+var DEFAULT_MAX_OUTPUT_CHUNKS = 4096;
+var DEFAULT_MAX_OUTPUT_AGE_MS = 10 * 60 * 1e3;
+var DEFAULT_MAX_PENDING_WRITE_BYTES = 1024 * 1024;
 var DEFAULT_MAX_SESSIONS = 12;
 var MIN_COLS = 20;
 var MAX_COLS = 500;
 var MIN_ROWS = 5;
 var MAX_ROWS = 200;
+var CLOSE_GRACE_MS = 1500;
+var CLOSE_FORCE_MS = 1e3;
+var KILL_TIMEOUT_MS = 5e3;
+var ENV_ALLOWLIST = /* @__PURE__ */ new Set([
+  "path",
+  "pathext",
+  "systemroot",
+  "systemdrive",
+  "comspec",
+  "windir",
+  "temp",
+  "tmp",
+  "userprofile",
+  "homedrive",
+  "homepath",
+  "appdata",
+  "localappdata",
+  "programdata",
+  "programfiles",
+  "programfiles(x86)",
+  "commonprogramfiles",
+  "commonprogramfiles(x86)",
+  "os",
+  "processor_architecture",
+  "number_of_processors",
+  "username",
+  "userdomain",
+  "home",
+  "user",
+  "logname",
+  "shell",
+  "lang",
+  "language",
+  "lc_all",
+  "lc_ctype",
+  "tmpdir",
+  "display",
+  "wayland_display",
+  "ssh_auth_sock"
+]);
 function delay(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+  return new Promise((resolve2) => setTimeout(resolve2, ms));
 }
 function defaultShell() {
   if (process.platform === "win32") {
@@ -28099,11 +28144,58 @@ function defaultShell() {
   }
   return process.env.SHELL || "/bin/bash";
 }
+function shellName(shell) {
+  return shell.split(/[\\/]/).pop()?.toLowerCase() || "";
+}
+function isExecutable(path) {
+  try {
+    accessSync(path, process.platform === "win32" ? constants.F_OK : constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function findShellExecutable(shell) {
+  const command = shell.trim();
+  if (!command) return null;
+  if (command.includes("\\") || command.includes("/")) {
+    const absolute = isAbsolute(command) ? command : resolve(process.cwd(), command);
+    return isExecutable(absolute) ? absolute : null;
+  }
+  const extensions = process.platform === "win32" ? (process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean) : [];
+  const names = [command, ...extensions.map((extension) => `${command}${extension.toLowerCase()}`)];
+  for (const directory of (process.env.PATH ?? "").split(delimiter).filter(Boolean)) {
+    for (const name of names) {
+      const candidate = join(directory, name);
+      if (isExecutable(candidate)) return candidate;
+    }
+  }
+  return null;
+}
+function resolveShellExecutable(shell) {
+  return findShellExecutable(shell) || shell;
+}
+function validateShell(shell) {
+  if (process.platform === "win32" && (shellName(shell) === "powershell" || shellName(shell) === "powershell.exe")) {
+    throw new TerminalError("unsupported_shell", "Windows PowerShell 5.1 is not supported. Use PowerShell 7 (pwsh.exe).");
+  }
+}
 function defaultArgs(shell) {
-  const name = shell.split(/[\\/]/).pop()?.toLowerCase() || "";
+  const name = shellName(shell);
   if (name === "pwsh" || name === "pwsh.exe") return ["-NoProfile", "-NoLogo"];
-  if (name === "powershell" || name === "powershell.exe") return ["-NoProfile", "-NoLogo"];
   return [];
+}
+function terminalEnvironment(extra) {
+  const env = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== void 0 && ENV_ALLOWLIST.has(key.toLowerCase())) env[key] = value;
+  }
+  return {
+    ...env,
+    ...extra,
+    TERM: "xterm-256color",
+    COLORTERM: "truecolor"
+  };
 }
 function boundedInteger(value, fallback, min, max, label) {
   if (value === void 0) return fallback;
@@ -28121,6 +28213,163 @@ function tailLines(text, count) {
   const lines = text.split(/(?<=\n)/);
   return lines.slice(-count).join("");
 }
+function wrapCommand(shell, command, marker) {
+  if (command.includes("\n") || command.includes("\r")) return { text: command, capturesExitCode: false };
+  const name = shellName(shell);
+  if (name === "pwsh" || name === "pwsh.exe") {
+    return {
+      capturesExitCode: true,
+      text: `$__superTerminalPreviousExitCode = $LASTEXITCODE; $global:LASTEXITCODE = $null; ${command}; $__superTerminalCode = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } elseif ($?) { 0 } else { 1 }; Write-Output ([Environment]::NewLine + "${marker}:" + $__superTerminalCode); $global:LASTEXITCODE = $__superTerminalPreviousExitCode; Remove-Variable __superTerminalPreviousExitCode,__superTerminalCode -ErrorAction SilentlyContinue`
+    };
+  }
+  if (name === "bash" || name === "sh" || name === "zsh") {
+    return {
+      capturesExitCode: true,
+      text: `${command}; __super_terminal_code=$?; printf '\\n${marker}:%s\\n' "$__super_terminal_code"; unset __super_terminal_code`
+    };
+  }
+  return { text: command, capturesExitCode: false };
+}
+function stripInternalCommandEcho(text, marker) {
+  return text.split(/(?<=\n)/).filter((line) => !line.includes(marker) && !line.includes("__superTerminal") && !line.includes("__super_terminal_code")).join("");
+}
+function extractExitCode(output, marker, echoedCommand) {
+  const clean = stripVTControlCharacters(output).split(echoedCommand).join("");
+  const match = new RegExp(`\\n?${marker}:(-?\\d+)\\r?\\n?`).exec(clean);
+  if (!match) return { output: stripInternalCommandEcho(clean, marker), exitCode: null, known: false };
+  return {
+    output: stripInternalCommandEcho(clean.replace(new RegExp(`\\n?${marker}:-?\\d+\\r?\\n?`), ""), marker),
+    exitCode: Number(match[1]),
+    known: true
+  };
+}
+function signalProcessTree(pid, signal) {
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
+  let signaled = false;
+  try {
+    process.kill(-pid, signal);
+    signaled = true;
+  } catch {
+  }
+  try {
+    process.kill(pid, signal);
+    return true;
+  } catch {
+    return signaled;
+  }
+}
+function listUnixDescendants(pid) {
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return [];
+  try {
+    const output = execFileSync("ps", ["-A", "-o", "pid=,ppid="], {
+      encoding: "utf8",
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "ignore"]
+    });
+    const children = /* @__PURE__ */ new Map();
+    for (const line of output.split(/\r?\n/)) {
+      const match = /^\s*(\d+)\s+(\d+)\s*$/.exec(line);
+      if (!match) continue;
+      const childPid = Number(match[1]);
+      const parentPid = Number(match[2]);
+      const siblings = children.get(parentPid) || [];
+      siblings.push(childPid);
+      children.set(parentPid, siblings);
+    }
+    const descendants = [];
+    const queue = [pid];
+    while (queue.length) {
+      const parent = queue.shift();
+      for (const child of children.get(parent) || []) {
+        descendants.push(child);
+        queue.push(child);
+      }
+    }
+    return descendants;
+  } catch {
+    return [];
+  }
+}
+function signalUnixTree(pid, signal, descendants) {
+  for (const child of [...descendants].reverse()) {
+    try {
+      process.kill(child, signal);
+    } catch {
+    }
+  }
+  signalProcessTree(pid, signal);
+}
+function listWindowsDescendants(pid) {
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return [];
+  const pwsh = findShellExecutable("pwsh");
+  if (!pwsh) return [];
+  try {
+    const output = execFileSync(
+      pwsh,
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "Get-Process | ForEach-Object { try { $p = $_; if ($p.Parent) { [pscustomobject]@{ ProcessId = $p.Id; ParentProcessId = $p.Parent.Id } } } catch {} } | ConvertTo-Json -Compress"
+      ],
+      {
+        encoding: "utf8",
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 5e3
+      }
+    ).trim();
+    if (!output) return [];
+    const parsed = JSON.parse(output);
+    const rows = Array.isArray(parsed) ? parsed : [parsed];
+    const children = /* @__PURE__ */ new Map();
+    for (const row of rows) {
+      const childPid = Number(row.ProcessId);
+      const parentPid = Number(row.ParentProcessId);
+      const siblings = children.get(parentPid) || [];
+      siblings.push(childPid);
+      children.set(parentPid, siblings);
+    }
+    const descendants = [];
+    const queue = [pid];
+    while (queue.length) {
+      const parent = queue.shift();
+      for (const child of children.get(parent) || []) {
+        descendants.push(child);
+        queue.push(child);
+      }
+    }
+    return descendants;
+  } catch {
+    return [];
+  }
+}
+function killWindowsTree(pid, descendants = []) {
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return Promise.resolve();
+  for (const child of [...descendants].reverse()) {
+    try {
+      process.kill(child);
+    } catch {
+    }
+  }
+  return new Promise((resolve2) => {
+    const child = spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
+      windowsHide: true,
+      stdio: "ignore"
+    });
+    const timer = setTimeout(() => {
+      child.kill();
+      resolve2();
+    }, KILL_TIMEOUT_MS);
+    timer.unref?.();
+    const finish = () => {
+      clearTimeout(timer);
+      resolve2();
+    };
+    child.once("error", finish);
+    child.once("exit", finish);
+  });
+}
 var TerminalStore = class {
   options;
   sessions = /* @__PURE__ */ new Map();
@@ -28129,12 +28378,24 @@ var TerminalStore = class {
   version = 0;
   nextSessionNumber = 1;
   constructor(options) {
+    const shell = resolveShellExecutable(options.shell || defaultShell());
+    validateShell(shell);
     this.options = {
       cwd: options.cwd,
-      shell: options.shell || defaultShell(),
-      args: options.args || defaultArgs(options.shell || defaultShell()),
-      maxOutputBytes: options.maxOutputBytes || DEFAULT_MAX_OUTPUT_BYTES,
-      maxSessions: options.maxSessions || DEFAULT_MAX_SESSIONS
+      shell,
+      args: options.args ?? defaultArgs(shell),
+      env: options.env || {},
+      maxOutputBytes: boundedInteger(options.maxOutputBytes, DEFAULT_MAX_OUTPUT_BYTES, 1, 16 * 1024 * 1024, "maxOutputBytes"),
+      maxOutputChunks: boundedInteger(options.maxOutputChunks, DEFAULT_MAX_OUTPUT_CHUNKS, 1, 65536, "maxOutputChunks"),
+      maxOutputAgeMs: boundedInteger(options.maxOutputAgeMs, DEFAULT_MAX_OUTPUT_AGE_MS, 1, 24 * 60 * 60 * 1e3, "maxOutputAgeMs"),
+      maxPendingWriteBytes: boundedInteger(
+        options.maxPendingWriteBytes,
+        DEFAULT_MAX_PENDING_WRITE_BYTES,
+        1,
+        16 * 1024 * 1024,
+        "maxPendingWriteBytes"
+      ),
+      maxSessions: boundedInteger(options.maxSessions, DEFAULT_MAX_SESSIONS, 1, 64, "maxSessions")
     };
   }
   get activeSessionId() {
@@ -28147,8 +28408,13 @@ var TerminalStore = class {
   create(input = {}) {
     if (this.sessions.size >= this.options.maxSessions) {
       const oldestExited = [...this.sessions.values()].filter((session2) => session2.status === "exited").sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
-      if (oldestExited) this.close(oldestExited.id);
-      else throw new TerminalError("session_limit", `At most ${this.options.maxSessions} terminal sessions can be open.`);
+      if (oldestExited) {
+        this.sessions.delete(oldestExited.id);
+        oldestExited.resolveExited();
+        this.changed();
+      } else {
+        throw new TerminalError("session_limit", `At most ${this.options.maxSessions} terminal sessions can be open.`);
+      }
     }
     const cols = boundedInteger(input.cols, 80, MIN_COLS, MAX_COLS, "cols");
     const rows = boundedInteger(input.rows, 24, MIN_ROWS, MAX_ROWS, "rows");
@@ -28160,6 +28426,9 @@ var TerminalStore = class {
     }
     const id = `term_${crypto.randomUUID()}`;
     const now = (/* @__PURE__ */ new Date()).toISOString();
+    if (!findShellExecutable(this.options.shell)) {
+      throw new TerminalError("spawn_failed", `Could not resolve shell executable: ${this.options.shell}`);
+    }
     let pty;
     try {
       pty = nodePty.spawn(this.options.shell, this.options.args, {
@@ -28167,20 +28436,20 @@ var TerminalStore = class {
         cols,
         rows,
         cwd,
-        env: {
-          ...process.env,
-          TERM: "xterm-256color",
-          COLORTERM: "truecolor"
-        },
-        useConpty: true
+        env: terminalEnvironment(this.options.env),
+        useConpty: process.platform === "win32"
       });
     } catch (error46) {
       const message = error46 instanceof Error ? error46.message : String(error46);
       throw new TerminalError("spawn_failed", `Could not start ${this.options.shell}: ${message}`);
     }
     let resolveReady;
-    const ready = new Promise((resolve) => {
-      resolveReady = resolve;
+    const ready = new Promise((resolve2) => {
+      resolveReady = resolve2;
+    });
+    let resolveExited;
+    const exited = new Promise((resolve2) => {
+      resolveExited = resolve2;
     });
     const session = {
       id,
@@ -28195,13 +28464,20 @@ var TerminalStore = class {
       createdAt: now,
       updatedAt: now,
       outputBytes: 0,
+      outputChunks: 0,
       sequence: 0,
       pty,
       chunks: [],
       ready,
       isReady: false,
       pendingWrites: [],
-      markReady: () => void 0
+      pendingWriteBytes: 0,
+      markReady: () => void 0,
+      operationTail: Promise.resolve(),
+      closing: false,
+      exited,
+      resolveExited,
+      discardedHistory: false
     };
     this.sessions.set(id, session);
     this.activeId = id;
@@ -28210,11 +28486,12 @@ var TerminalStore = class {
       if (session.isReady) return;
       session.isReady = true;
       if (readyTimer) clearTimeout(readyTimer);
-      if (this.sessions.has(id)) {
+      if (this.sessions.has(id) && !session.closing) {
         for (const pending of session.pendingWrites) session.pty.write(pending);
-        session.pendingWrites.length = 0;
-        this.changed();
       }
+      session.pendingWrites.length = 0;
+      session.pendingWriteBytes = 0;
+      if (this.sessions.has(id)) this.changed();
       resolveReady();
     };
     const scheduleReady = () => {
@@ -28232,13 +28509,15 @@ var TerminalStore = class {
     });
     pty.onExit(({ exitCode, signal }) => {
       const current = this.sessions.get(id);
-      if (!current) return;
-      current.status = "exited";
-      current.exitCode = exitCode ?? null;
-      current.signal = signal ?? null;
-      current.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+      if (current) {
+        current.status = "exited";
+        current.exitCode = exitCode ?? null;
+        current.signal = signal ?? null;
+        current.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        this.changed();
+      }
       markReady();
-      this.changed();
+      resolveExited();
     });
     this.changed();
     return this.info(session);
@@ -28261,7 +28540,7 @@ var TerminalStore = class {
     }
     return this.info(session);
   }
-  resolveSessionId(sessionId) {
+  resolveSessionId(sessionId, createIfMissing = true) {
     if (sessionId) return this.require(sessionId).id;
     if (this.activeId && this.sessions.has(this.activeId)) return this.activeId;
     const first = this.list()[0];
@@ -28270,39 +28549,27 @@ var TerminalStore = class {
       this.changed();
       return first.id;
     }
+    if (!createIfMissing) {
+      throw new TerminalError("session_not_found", "No terminal session is open. Create one before reading or resizing.");
+    }
     return this.create().id;
   }
   write(sessionId, input, submit = false) {
     const session = this.require(sessionId);
-    if (session.status !== "running") {
-      throw new TerminalError("session_exited", `Terminal session ${session.name} has exited.`);
-    }
-    const data = submit ? `${input}\r` : input;
-    if (session.isReady) session.pty.write(data);
-    else session.pendingWrites.push(data);
-    session.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-    this.changed();
-    return this.info(session);
+    return this.enqueue(session, () => this.writeNow(session, input, submit));
   }
   resize(sessionId, cols, rows) {
     const session = this.require(sessionId);
-    const nextCols = boundedInteger(cols, session.cols, MIN_COLS, MAX_COLS, "cols");
-    const nextRows = boundedInteger(rows, session.rows, MIN_ROWS, MAX_ROWS, "rows");
-    if (session.status === "running") session.pty.resize(nextCols, nextRows);
-    session.cols = nextCols;
-    session.rows = nextRows;
-    session.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-    this.changed();
-    return this.info(session);
+    return this.enqueue(session, () => this.resizeNow(session, cols, rows));
   }
   read(sessionId, input = {}) {
     const session = this.require(sessionId);
     let chunks;
-    let truncated = false;
+    let truncated = session.discardedHistory;
     if (input.since !== void 0) {
       chunks = session.chunks.filter((chunk) => chunk.sequence > input.since);
       const oldest = session.chunks[0];
-      truncated = Boolean(oldest && input.since < oldest.sequence - 1);
+      truncated = Boolean(oldest && input.since < oldest.sequence - 1) || session.discardedHistory && Boolean(oldest && input.since < oldest.sequence);
     } else {
       chunks = session.chunks;
     }
@@ -28316,15 +28583,89 @@ var TerminalStore = class {
       truncated
     };
   }
-  async run(sessionId, command, timeoutMs = 3e4, quietMs = 400) {
+  run(sessionId, command, timeoutMs = 3e4, quietMs = 400) {
     const session = this.require(sessionId);
-    await session.ready;
-    const since = session.sequence;
-    this.write(sessionId, command, true);
-    await this.waitForQuiet(sessionId, { since, timeoutMs, quietMs });
-    return this.read(sessionId, { since, raw: false });
+    return this.enqueue(session, async () => {
+      if (session.closing) throw new TerminalError("session_closing", `Terminal session ${session.name} is closing.`);
+      await session.ready;
+      const commandId = crypto.randomUUID();
+      const marker = `__SUPER_TERMINAL_${commandId.replaceAll("-", "_")}__`;
+      const wrapped = wrapCommand(session.shell, command, marker);
+      const startedAt = (/* @__PURE__ */ new Date()).toISOString();
+      const since = session.sequence;
+      this.writeNow(session, wrapped.text, true);
+      const { result, completion: waitedCompletion } = await this.waitForQuietState(sessionId, { since, timeoutMs, quietMs });
+      const captured = wrapped.capturesExitCode ? extractExitCode(this.read(sessionId, { since, raw: true }).output, marker, wrapped.text) : { output: result.output, exitCode: null, known: false };
+      const completion = captured.known ? "quiet" : waitedCompletion;
+      return {
+        ...result,
+        output: captured.output,
+        commandId,
+        startedAt,
+        finishedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        completion,
+        timedOut: completion === "timeout",
+        cancelled: completion === "cancelled",
+        exitCode: captured.exitCode,
+        exitCodeKnown: captured.known
+      };
+    });
   }
-  async waitForQuiet(sessionId, options) {
+  waitForQuiet(sessionId, options) {
+    return this.waitForQuietState(sessionId, options).then(({ result }) => result);
+  }
+  close(sessionId) {
+    const session = this.sessions.get(sessionId);
+    if (!session) return Promise.resolve();
+    return this.closeSession(session);
+  }
+  closeAll() {
+    const sessions = [...this.sessions.values()];
+    for (const session of sessions) session.closing = true;
+    return Promise.all(sessions.map((session) => this.closeSession(session))).then(() => {
+      this.activeId = null;
+      this.changed();
+    });
+  }
+  enqueue(session, operation) {
+    const result = session.operationTail.then(operation);
+    session.operationTail = result.then(() => void 0, () => void 0);
+    return result;
+  }
+  writeNow(session, input, submit) {
+    if (session.closing) throw new TerminalError("session_closing", `Terminal session ${session.name} is closing.`);
+    if (session.status !== "running") {
+      throw new TerminalError("session_exited", `Terminal session ${session.name} has exited.`);
+    }
+    const data = submit ? `${input}\r` : input;
+    const bytes = Buffer.byteLength(data, "utf8");
+    if (bytes > this.options.maxPendingWriteBytes) {
+      throw new TerminalError("write_too_large", `Write exceeds the ${this.options.maxPendingWriteBytes} byte limit.`);
+    }
+    if (!session.isReady && session.pendingWriteBytes + bytes > this.options.maxPendingWriteBytes) {
+      throw new TerminalError("write_queue_limit", "Pending terminal writes exceed the configured byte limit.");
+    }
+    if (session.isReady) session.pty.write(data);
+    else {
+      session.pendingWrites.push(data);
+      session.pendingWriteBytes += bytes;
+    }
+    session.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    this.changed();
+    return this.info(session);
+  }
+  resizeNow(session, cols, rows) {
+    if (session.closing) throw new TerminalError("session_closing", `Terminal session ${session.name} is closing.`);
+    const nextCols = boundedInteger(cols, session.cols, MIN_COLS, MAX_COLS, "cols");
+    const nextRows = boundedInteger(rows, session.rows, MIN_ROWS, MAX_ROWS, "rows");
+    if (session.status === "running") session.pty.resize(nextCols, nextRows);
+    session.cols = nextCols;
+    session.rows = nextRows;
+    session.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    this.changed();
+    return this.info(session);
+  }
+  async waitForQuietState(sessionId, options) {
     const session = this.require(sessionId);
     await session.ready;
     const timeoutMs = boundedInteger(options.timeoutMs, 3e4, 0, 12e4, "timeoutMs");
@@ -28333,39 +28674,65 @@ var TerminalStore = class {
     let lastSequence = since;
     let lastChange = Date.now();
     const deadline = Date.now() + timeoutMs;
+    let completion = "timeout";
     while (Date.now() < deadline) {
       await delay(Math.min(50, Math.max(1, deadline - Date.now())));
-      const current = this.require(sessionId);
+      const current = this.sessions.get(sessionId);
+      if (!current || current.closing) {
+        completion = "cancelled";
+        break;
+      }
+      if (current.status === "exited") {
+        completion = "session_exited";
+        break;
+      }
       if (current.sequence !== lastSequence) {
         lastSequence = current.sequence;
         lastChange = Date.now();
       }
-      if (Date.now() - lastChange >= quietMs) break;
+      if (Date.now() - lastChange >= quietMs) {
+        completion = "quiet";
+        break;
+      }
     }
-    return this.read(sessionId, { since, raw: false });
+    return { result: this.read(sessionId, { since, raw: false }), completion };
   }
-  close(sessionId) {
-    const session = this.sessions.get(sessionId);
-    if (!session) return;
-    this.sessions.delete(sessionId);
+  closeSession(session) {
+    if (session.closePromise) return session.closePromise;
+    session.closing = true;
+    session.closePromise = this.enqueue(session, () => this.closeNow(session));
+    return session.closePromise;
+  }
+  async closeNow(session) {
     session.markReady();
-    try {
-      session.pty.kill();
-    } catch {
-    }
-    if (this.activeId === sessionId) this.activeId = this.list()[0]?.id || null;
-    this.changed();
-  }
-  closeAll() {
-    for (const session of [...this.sessions.values()]) {
-      this.sessions.delete(session.id);
-      session.markReady();
+    if (session.status === "running") {
+      const descendants = process.platform === "win32" ? listWindowsDescendants(session.pty.pid) : listUnixDescendants(session.pty.pid);
+      if (process.platform === "win32") {
+        await killWindowsTree(session.pty.pid, descendants);
+      } else {
+        signalUnixTree(session.pty.pid, "SIGTERM", descendants);
+      }
       try {
         session.pty.kill();
       } catch {
       }
+      const exited = await Promise.race([
+        session.exited.then(() => true),
+        delay(CLOSE_GRACE_MS).then(() => false)
+      ]);
+      if (!exited) {
+        if (process.platform === "win32") await killWindowsTree(session.pty.pid, descendants);
+        else signalUnixTree(session.pty.pid, "SIGKILL", descendants);
+        try {
+          session.pty.kill();
+        } catch {
+        }
+        await Promise.race([session.exited, delay(CLOSE_FORCE_MS)]);
+      }
     }
-    this.activeId = null;
+    session.resolveExited();
+    if (this.sessions.get(session.id) === session) this.sessions.delete(session.id);
+    if (this.activeId === session.id) this.activeId = this.list()[0]?.id || null;
     this.changed();
   }
   require(sessionId) {
@@ -28387,6 +28754,7 @@ var TerminalStore = class {
       createdAt: session.createdAt,
       updatedAt: session.updatedAt,
       outputBytes: session.outputBytes,
+      outputChunks: session.chunks.length,
       sequence: session.sequence
     };
   }
@@ -28402,19 +28770,27 @@ var TerminalStore = class {
   appendOutput(sessionId, text) {
     const session = this.sessions.get(sessionId);
     if (!session || !text) return;
+    const receivedAt = Date.now();
     session.sequence += 1;
-    session.chunks.push({ sequence: session.sequence, text });
+    session.chunks.push({ sequence: session.sequence, text, receivedAt });
     session.outputBytes += Buffer.byteLength(text, "utf8");
     session.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-    while (session.outputBytes > this.options.maxOutputBytes && session.chunks.length > 1) {
-      const removed = session.chunks.shift();
-      if (removed) session.outputBytes -= Buffer.byteLength(removed.text, "utf8");
+    while (session.chunks.length > 1) {
+      const oldest = session.chunks[0];
+      const overBytes = session.outputBytes > this.options.maxOutputBytes;
+      const overChunks = session.chunks.length > this.options.maxOutputChunks;
+      const expired = receivedAt - oldest.receivedAt > this.options.maxOutputAgeMs;
+      if (!overBytes && !overChunks && !expired) break;
+      session.chunks.shift();
+      session.outputBytes -= Buffer.byteLength(oldest.text, "utf8");
+      session.discardedHistory = true;
     }
     if (session.outputBytes > this.options.maxOutputBytes && session.chunks.length === 1) {
       const chunk = session.chunks[0];
       const buffer = Buffer.from(chunk.text, "utf8");
       chunk.text = buffer.subarray(buffer.length - this.options.maxOutputBytes).toString("utf8");
       session.outputBytes = Buffer.byteLength(chunk.text, "utf8");
+      session.discardedHistory = true;
     }
     this.changed();
   }
@@ -28425,7 +28801,7 @@ var TerminalStore = class {
 };
 
 // src/server.ts
-var PLUGIN_VERSION = "0.4.9";
+var PLUGIN_VERSION = "0.5.0-beta.1";
 var SURFACE_ID = "terminal";
 var PANEL_URI = `ui://zcode-persistent-terminal/panel-${PLUGIN_VERSION}.html`;
 var STATE_URI = "ui://zcode-persistent-terminal/state.json";
@@ -28483,7 +28859,7 @@ function registerTool(name, config2, handler) {
         readOnlyHint: config2.readOnly ?? false,
         destructiveHint: config2.destructive ?? false,
         idempotentHint: config2.idempotent ?? false,
-        openWorldHint: true
+        openWorldHint: config2.openWorld ?? false
       },
       _meta: {
         ui: {
@@ -28522,8 +28898,10 @@ function snapshotText(snapshot) {
 function readText(result) {
   const header = `[${result.session.name}] ${result.session.id}`;
   const body = result.output || "[no new output]";
+  const lifecycle = "commandId" in result ? `
+[command ${result.commandId} ${result.completion}${result.timedOut ? " (timed out)" : ""} exit=${result.exitCodeKnown ? result.exitCode : "unknown"}]` : "";
   return `${header}
-${body}${result.truncated ? "\n[older output was truncated]" : ""}`;
+${body}${result.truncated ? "\n[older output was truncated]" : ""}${lifecycle}`;
 }
 registerTool(
   "terminal_open_panel",
@@ -28531,7 +28909,8 @@ registerTool(
     title: "Open persistent terminal",
     description: "Open or focus the right-side persistent terminal panel. Creates a default PowerShell 7 session when none exists.",
     inputSchema: external_exports.object({ sessionId: external_exports.string().optional().describe("Optional terminal session id.") }),
-    openPanel: true
+    openPanel: true,
+    openWorld: true
   },
   (input) => {
     const id = store.resolveSessionId(input.sessionId);
@@ -28552,7 +28931,8 @@ registerTool(
       cols: external_exports.number().int().min(20).max(500).optional(),
       rows: external_exports.number().int().min(5).max(200).optional()
     }),
-    openPanel: true
+    openPanel: true,
+    openWorld: true
   },
   (input) => {
     const session = store.create(input);
@@ -28598,11 +28978,12 @@ registerTool(
       input: external_exports.string().max(1e6).describe("Text or control characters to write."),
       submit: external_exports.boolean().default(true).describe("Append Enter after the input.")
     }),
-    destructive: true
+    destructive: true,
+    openWorld: true
   },
-  (input) => {
+  async (input) => {
     const id = store.resolveSessionId(input.sessionId);
-    const session = store.write(id, input.input, input.submit);
+    const session = await store.write(id, input.input, input.submit);
     return { text: `Wrote ${input.input.length} character(s) to ${session.name} (${session.id}).`, structured: { session } };
   }
 );
@@ -28610,7 +28991,7 @@ registerTool(
   "terminal_run",
   {
     title: "Run terminal command",
-    description: "Run a command in a persistent terminal session and wait until output is quiet or the timeout expires. Returns output since the command started; it does not infer an exit code.",
+    description: "Run a command in a persistent terminal session and wait until output is quiet or the timeout expires. Returns output since the command started and captures the exit code on supported shells.",
     inputSchema: external_exports.object({
       sessionId: external_exports.string().optional(),
       command: external_exports.string().min(1).max(1e5),
@@ -28618,6 +28999,7 @@ registerTool(
       quietMs: external_exports.number().int().min(50).max(1e4).default(400)
     }),
     destructive: true,
+    openWorld: true,
     timeoutMs: 13e4
   },
   async (input) => {
@@ -28643,7 +29025,7 @@ registerTool(
     timeoutMs: 13e4
   },
   async (input) => {
-    const id = store.resolveSessionId(input.sessionId);
+    const id = store.resolveSessionId(input.sessionId, false);
     if (input.waitMs > 0) await store.waitForQuiet(id, { since: input.since, timeoutMs: input.waitMs, quietMs: input.quietMs });
     const result = store.read(id, { since: input.since, tail: input.tail, raw: input.raw });
     return { text: readText(result), structured: result };
@@ -28661,9 +29043,9 @@ registerTool(
     }),
     visibility: ["app"]
   },
-  (input) => {
-    const id = store.resolveSessionId(input.sessionId);
-    const session = store.resize(id, input.cols, input.rows);
+  async (input) => {
+    const id = store.resolveSessionId(input.sessionId, false);
+    const session = await store.resize(id, input.cols, input.rows);
     return { text: `Resized ${session.name} to ${session.cols}x${session.rows}.`, structured: { session } };
   }
 );
@@ -28676,8 +29058,8 @@ registerTool(
     destructive: true,
     idempotent: true
   },
-  (input) => {
-    store.close(input.sessionId);
+  async (input) => {
+    await store.close(input.sessionId);
     const snapshot = store.snapshot();
     return { text: `Closed terminal session ${input.sessionId}.
 ${snapshotText(snapshot)}`, structured: snapshot };
@@ -28694,7 +29076,7 @@ var stopping = false;
 async function shutdown() {
   if (stopping) return;
   stopping = true;
-  store.closeAll();
+  await store.closeAll();
   await server.close().catch(() => void 0);
   process.exit(0);
 }
@@ -28707,12 +29089,3 @@ try {
   console.error("[zcode-persistent-terminal] failed to start MCP server:", error46);
   process.exit(1);
 }
-/*! Bundled license information:
-
-@modelcontextprotocol/server/dist/src-DdvbAHrR.mjs:
-  (*!
-  * content-type
-  * Copyright(c) 2015 Douglas Christopher Wilson
-  * MIT Licensed
-  *)
-*/
