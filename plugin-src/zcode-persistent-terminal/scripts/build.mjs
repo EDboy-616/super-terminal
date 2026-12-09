@@ -1,4 +1,5 @@
 import { build } from "esbuild";
+import { existsSync } from "node:fs";
 import { chmod, cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -161,8 +162,11 @@ if (process.platform === "linux") {
   const linuxPrebuildRoot = join(nodePtyTarget, "prebuilds", `linux-${process.arch}`);
   await mkdir(linuxPrebuildRoot, { recursive: true });
   await cp(join(nodePtyTarget, "build/Release/pty.node"), join(linuxPrebuildRoot, "pty.node"));
-  await cp(join(nodePtyTarget, "build/Release/spawn-helper"), join(linuxPrebuildRoot, "spawn-helper"));
-  await chmod(join(linuxPrebuildRoot, "spawn-helper"), 0o755);
+  const spawnHelper = join(nodePtyTarget, "build/Release/spawn-helper");
+  if (existsSync(spawnHelper)) {
+    await cp(spawnHelper, join(linuxPrebuildRoot, "spawn-helper"));
+    await chmod(join(linuxPrebuildRoot, "spawn-helper"), 0o755);
+  }
 }
 for (const helper of [
   join(nodePtyTarget, "prebuilds/darwin-arm64/spawn-helper"),
