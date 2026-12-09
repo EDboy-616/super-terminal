@@ -8,7 +8,7 @@
 **不是命令日志，也不是一次性 Shell——关闭面板、重连宿主，进程和输出都还在。**
 
 ![ZCode Plugin](https://img.shields.io/badge/ZCode-Plugin-0A84FF)
-![Version](https://img.shields.io/badge/version-0.4.9-2EA043)
+![Version](https://img.shields.io/badge/version-0.5.0--beta.1-2EA043)
 ![Windows](https://img.shields.io/badge/Windows-x64%20%7C%20arm64-0078D6?logo=windows&logoColor=white)
 ![PowerShell](https://img.shields.io/badge/PowerShell-7-5391FE?logo=powershell&logoColor=white)
 ![MCP Apps](https://img.shields.io/badge/MCP-Apps-8B5CF6)
@@ -39,7 +39,7 @@ ZCode 的 Agent 可以执行命令，但普通工具调用通常缺少一个**�
 | --- | --- |
 | 🖥️ **右侧终端面板** | 基于 MCP Apps 与 xterm.js，可手动或由 Agent 自动激活 |
 | ⚡ **真正 PTY** | 不是 `stdout` 管道模拟，支持 ANSI、光标和交互式程序 |
-| 🧠 **Agent 可控** | 创建、切换、写入、执行、读取、缩放和关闭会话 |
+| 🧠 **Agent 可控** | 创建、切换、写入、执行、读取和关闭会话；面板视口同步 PTY 尺寸 |
 | 🔁 **会话持久** | 面板重连后保留进程、工作目录与输出历史 |
 | 🗂️ **多会话** | 每个会话拥有独立 PTY、目录和滚动缓冲区 |
 | 📡 **增量读取** | 通过输出序号只拉取新内容，避免重复上下文 |
@@ -125,10 +125,10 @@ ZCode 的 Agent 可以执行命令，但普通工具调用通常缺少一个**�
 | `terminal_list_sessions` | 列出会话、目录、状态与当前会话 |
 | `terminal_activate_session` | 切换面板与工具默认使用的会话 |
 | `terminal_write` | 写入文本或控制字符，可附加回车 |
-| `terminal_run` | 执行命令并等待输出稳定或超时 |
-| `terminal_read` | 读取输出，支持增量与 ANSI 过滤 |
+| `terminal_run` | 串行执行命令，返回 `quiet/timeout/cancelled` 生命周期；默认 Shell 捕获退出码 |
+| `terminal_read` | 读取已有会话输出，支持增量与 ANSI 过滤；无会话时报错，不隐式创建 |
 | `terminal_resize` | 将 PTY 尺寸同步到面板视口 |
-| `terminal_close_session` | 终止并移除会话 |
+| `terminal_close_session` | 终止进程树并移除会话 |
 
 ## 🧱 项目结构
 
@@ -213,8 +213,16 @@ node adapters/qoder/test/e2e.mjs
 
 ```bash
 cd plugin-src/zcode-persistent-terminal
-npm install
+npm ci
 npm run check
+```
+
+仓库根目录还可执行：
+
+```bash
+node scripts/verify-clean-install.mjs
+npm --prefix plugin-src/zcode-persistent-terminal/e2e ci
+npm --prefix plugin-src/zcode-persistent-terminal/e2e test
 ```
 
 `npm run check` 会依次执行：
@@ -235,6 +243,9 @@ plugins/zcode-persistent-terminal/
 | 检查项 | 状态 |
 | --- | --- |
 | TypeScript 类型检查 | ✅ 通过 |
+| 三平台 CI 矩阵 | ✅ 已配置，首次 GitHub Runner 结果待确认 |
+| 干净安装与打包验证 | ✅ 本地通过 |
+| 浏览器 E2E（Playwright/Chromium） | ✅ 8/8 通过 |
 | PTY 创建、执行、增量读取 | ✅ 通过 |
 | 多会话隔离与输出上限 | ✅ 通过 |
 | 便携 MCP 四会话并发 | ✅ 通过 |
@@ -260,9 +271,17 @@ plugins/zcode-persistent-terminal/
 - ✅ 宿主重连后仍保留进程与输出
 - ❌ ZCode 或插件服务重启后不会保留
 
+### 会话与执行边界
+
+- 同一会话的写入、执行、缩放和关闭操作按调用顺序串行；不同会话仍可并行。
+- `terminal_run` 的 `quiet` 只表示输出暂时稳定，不代表命令已经完成；`timeout` 只停止等待，不会自动终止命令。默认 Shell 会返回 `exitCode/exitCodeKnown`，不支持的 Shell 明确返回未知。
+- Windows 默认使用 PowerShell 7，并明确拒绝 `powershell.exe` / Windows PowerShell 5.1。
+- PTY 只继承系统必要环境变量白名单，不默认继承 API Key、Token 等宿主变量；程序化接入可通过 `env` 显式追加。
+- 关闭会话会等待进程树清理：Windows 使用 `taskkill /T /F`，Unix 使用进程组 `SIGTERM`，超时后 `SIGKILL`。
+
 ### 安全提醒
 
-终端工具等价于在运行 ZCode 的机器上执行命令。写入、执行和关闭会话的工具已标记为 `destructive`。
+终端工具等价于在运行 ZCode 的机器上执行命令。写入、执行和关闭会话的工具已标记为 `destructive`，会创建或操作 PTY 的工具标记为 open world。
 
 请只安装可信来源的插件，并在分享或部署前审查源码与构建产物。
 

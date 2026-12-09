@@ -87,7 +87,9 @@ node adapters/claude-code/test/e2e.mjs
 4. 关闭三个会话
 5. 返回 `CLAUDE_E2E_OK ALPHA_OK BETA_OK GAMMA_OK`
 
-如果 Claude Code 未登录，测试会返回 `no_credential`。先在 Claude Code 中执行 `/login`，再重跑。
+E2E 使用临时 `CLAUDE_CONFIG_DIR` 和临时 MCP 配置，并关闭会话持久化；只复制现有 `.credentials.json`，不写入用户真实 MCP 配置。Windows 使用 `pwsh`，Unix 使用 `/bin/bash`，并断言 Agent 实际创建了三个会话、执行了对应命令。
+
+未登录或缺少凭据时输出 `CLAUDE_E2E_SKIP: no_credential` 并以退出码 `0` 结束；未找到 Claude Code 时输出 `CLAUDE_E2E_SKIP: runtime_not_found`。先在 Claude Code 中执行 `/login`，或设置 `CLAUDE_CODE_BIN` 后重跑。可用 `CLAUDE_E2E_WORKSPACE` 覆盖终端工作目录，用 `CLAUDE_E2E_MODEL` 覆盖模型。
 
 也可以使用本机 Anthropic 兼容网关：
 

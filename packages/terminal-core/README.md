@@ -95,10 +95,10 @@ claude mcp add persistent-terminal -- persistent-terminal-mcp --workspace "D:\Pr
 | `terminal_list_sessions` | 列出会话、目录、状态和当前会话 |
 | `terminal_activate_session` | 切换默认会话 |
 | `terminal_write` | 写入文本或控制字符 |
-| `terminal_run` | 执行命令并等待输出稳定或超时 |
-| `terminal_read` | 读取输出，支持增量和原始 ANSI |
+| `terminal_run` | 串行执行命令，返回生命周期状态；PowerShell 7 / POSIX Shell 捕获退出码 |
+| `terminal_read` | 读取已有会话输出，支持增量和原始 ANSI；不隐式创建会话 |
 | `terminal_resize` | 调整 PTY 尺寸 |
-| `terminal_close_session` | 终止并移除会话 |
+| `terminal_close_session` | 终止进程树并移除会话 |
 
 ## 多并行示例
 
@@ -135,6 +135,15 @@ TERMINAL_MAX_OUTPUT_BYTES
 ```
 
 同时兼容 `PERSISTENT_TERMINAL_WORKSPACE` 和 `PERSISTENT_TERMINAL_SHELL`。
+
+## 执行与安全边界
+
+- 同一会话的 `write/run/resize/close` 串行执行，避免命令和输出交叉；不同会话保持并行。
+- `terminal_run` 返回 `commandId`、`startedAt`、`finishedAt`、`completion`、`timedOut`、`cancelled`、`exitCode` 和 `exitCodeKnown`。`quiet` 不是命令完成信号，`timeout` 不会终止命令；不支持的 Shell 返回 `exitCodeKnown=false`。
+- Windows 使用 ConPTY，默认 PowerShell 7；配置为 `powershell.exe` 时直接拒绝。
+- PTY 环境变量使用白名单，宿主 API Key/Token 不会默认进入 Shell。嵌入方可通过 `TerminalStoreOptions.env` 显式追加变量。
+- 每会话默认限制 1 MiB 输出、4096 个输出块、10 分钟输出年龄；待写入数据默认上限 1 MiB。
+- 关闭会话会清理进程树：Windows 使用 `taskkill /T /F`，Unix 使用进程组信号并保留强制清理兜底。
 
 ## 持久性边界
 

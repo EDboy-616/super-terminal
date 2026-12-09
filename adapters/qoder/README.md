@@ -63,7 +63,16 @@ node adapters/qoder/test/e2e.mjs
 4. 关闭全部会话
 5. 返回 `QODER_E2E_OK ALPHA_OK BETA_OK GAMMA_OK`
 
-如果 Qoder 未登录，测试会返回登录提示。先在 Qoder 中执行 `/login`，再重跑。
+E2E 固定使用临时 `--config-dir` 和临时 MCP 配置，并关闭会话持久化；只复制 Qoder 的认证材料，不读取或写入用户真实 MCP 配置。Windows 使用 `pwsh`，Unix 使用 `/bin/bash`，并断言 Agent 实际创建了三个会话、执行了对应命令。
+
+未登录或缺少凭据时不会失败，而是输出可识别标记并以退出码 `0` 结束：
+
+```text
+QODER_E2E_SKIP: no_credential
+Qoder is not logged in. Run /login in Qoder, then rerun this E2E test.
+```
+
+未找到 Qoder runtime 时输出 `QODER_E2E_SKIP: runtime_not_found`。先用 `QODER_BIN` 或 `QODERCLI_PATH` 指定 runtime；已在 Qoder 中完成 `/login` 后，重跑上述命令即可执行真实 Agent 调用。可用 `QODER_E2E_WORKSPACE` 覆盖终端工作目录，用 `QODER_E2E_MODEL` 覆盖模型。
 
 ## 边界
 

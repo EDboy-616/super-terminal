@@ -56,6 +56,17 @@ try {
   }
   assert.ok(!names.includes("terminal_open_panel"));
   assert.ok(tools.every((tool) => !tool._meta?.ui));
+  const readTool = tools.find((tool) => tool.name === "terminal_read");
+  const runTool = tools.find((tool) => tool.name === "terminal_run");
+  const writeTool = tools.find((tool) => tool.name === "terminal_write");
+  assert.equal(readTool?.annotations?.readOnlyHint, true);
+  assert.equal(readTool?.annotations?.openWorldHint, false);
+  assert.equal(runTool?.annotations?.openWorldHint, true);
+  assert.equal(writeTool?.annotations?.openWorldHint, true);
+
+  const emptyRead = await client.callTool({ name: "terminal_read", arguments: {} });
+  assert.equal(emptyRead.isError, true);
+  assert.equal(emptyRead.structuredContent?.error?.code, "session_not_found");
 
   const sessionIds = [];
   for (const name of ["alpha", "beta", "gamma"]) {
@@ -65,7 +76,9 @@ try {
   }
 
   const markers = ["ALPHA_OK", "BETA_OK", "GAMMA_OK"];
-  const commands = markers.map((marker) => `Write-Output '${marker}'`);
+  const commands = markers.map((marker) => process.platform === "win32"
+    ? `Write-Output '${marker}'`
+    : `printf '%s\\n' '${marker}'`);
   const runs = await Promise.all(
     sessionIds.map((sessionId, index) => client.callTool({
       name: "terminal_run",
@@ -80,6 +93,11 @@ try {
   runs.forEach((result, index) => {
     assert.ok(!result.isError, textOf(result));
     assert.match(textOf(result), new RegExp(markers[index]));
+    assert.equal(result.structuredContent?.completion, "quiet");
+    assert.equal(result.structuredContent?.timedOut, false);
+    assert.equal(result.structuredContent?.exitCodeKnown, true);
+    assert.equal(result.structuredContent?.exitCode, 0);
+    assert.ok(result.structuredContent?.commandId);
   });
 
   const listed = await client.callTool({ name: "terminal_list_sessions", arguments: {} });

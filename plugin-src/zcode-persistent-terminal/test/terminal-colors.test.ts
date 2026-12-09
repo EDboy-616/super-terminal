@@ -65,3 +65,10 @@ test("buffers incomplete DCS sequences across output chunks", () => {
   assert.ok(output.startsWith("\u001bP0;1;0q#0;2;100;100;100#1~\u001b\\"));
   assert.ok(output.includes(`${POSITIVE}+1.25`));
 });
+
+test("caps unbounded incomplete ANSI buffering", () => {
+  const colorizer = new TerminalNumberColorizer();
+  const output = colorizer.write(`\u001b]${"x".repeat(100_000)}`);
+  assert.ok(output.length <= 64 * 1024);
+  assert.equal(colorizer.write("\u0007+1.25").includes(`${POSITIVE}+1.25`), true);
+});

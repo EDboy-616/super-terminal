@@ -1,0 +1,179 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Validate release source
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.validate.outputs.tag }}
+      version: ${{ steps.validate.outputs.version }}
+      prerelease: ${{ steps.validate.outputs.prerelease }}
+      source_date_epoch: ${{ steps.validate.outputs.source_date_epoch }}
+      git_commit: ${{ steps.validate.outputs.git_commit }}
+    steps:
+      - name: Check out tag
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Validate versions, manifests, commit, and license
+        id: validate
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          node scripts/release/verify-source.mjs \
+            --tag "$RELEASE_TAG" \
+            --github-output "$GITHUB_OUTPUT"
+
+  build:
+    name: Build and verify ${{ matrix.platform }}
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            os: windows-latest
+            arch: x64
+          - platform: macos
+            os: macos-15
+            arch: arm64
+          - platform: linux
+            os: ubuntu-latest
+            arch: x64
+    env:
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+      SOURCE_DATE_EPOCH: ${{ needs.prepare.outputs.source_date_epoch }}
+    steps:
+      - name: Check out tag
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            packages/terminal-core/package-lock.json
+            plugin-src/zcode-persistent-terminal/package-lock.json
+
+      - name: Install locked dependencies
+        run: |
+          npm --prefix packages/terminal-core ci --no-audit --no-fund
+          npm --prefix plugin-src/zcode-persistent-terminal ci --no-audit --no-fund
+
+      - name: Check terminal-core
+        run: npm --prefix packages/terminal-core run check
+
+      - name: Check ZCode plugin
+        run: npm --prefix plugin-src/zcode-persistent-terminal run check
+
+      - name: Validate build metadata and hashes
+        run: |
+          node scripts/release/verify-build.mjs \
+            --tag "$RELEASE_TAG" \
+            --expected-platform "${{ matrix.platform }}" \
+            --expected-arch "${{ matrix.arch }}"
+
+      - name: Package release artifacts
+        run: |
+          node scripts/release/package.mjs \
+            --tag "$RELEASE_TAG" \
+            --output release-assets \
+            --platform "${{ matrix.platform }}" \
+            --arch "${{ matrix.arch }}"
+
+      - name: Upload platform artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.platform }}
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish GitHub Release
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out tag
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: Verify archives, BUILD hashes, and release manifest
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          node scripts/release/verify-artifacts.mjs \
+            --tag "$RELEASE_TAG" \
+            --assets release-assets
+
+      - name: Generate release notes from CHANGELOG
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          node scripts/release/release-notes.mjs \
+            --tag "$RELEASE_TAG" \
+            --output release-notes.md
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+        shell: bash
+        run: |
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release-assets/* --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$RELEASE_TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Super Terminal $RELEASE_TAG" \
+              --notes-file release-notes.md \
+              --prerelease="$PRERELEASE"
+          else
+            args=(
+              --verify-tag
+              --repo "$GITHUB_REPOSITORY"
+              --title "Super Terminal $RELEASE_TAG"
+              --notes-file release-notes.md
+            )
+            if [[ "$PRERELEASE" == "true" ]]; then
+              args+=(--prerelease)
+            fi
+            gh release create "$RELEASE_TAG" release-assets/* "${args[@]}"
+          fi

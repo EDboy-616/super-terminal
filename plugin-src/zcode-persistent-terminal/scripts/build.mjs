@@ -1,17 +1,35 @@
 import { build } from "esbuild";
-import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { createHash } from "node:crypto";
-import { dirname, join, resolve } from "node:path";
+import { chmod, cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  assertEqual,
+  assertOk,
+  expectedBackend,
+  getSourceDateEpoch,
+  isoFromEpoch,
+  listFiles,
+  resolveGitCommit,
+  sha256,
+} from "../../../scripts/release/lib/release.mjs";
 
 const sourceRoot = fileURLToPath(new URL("..", import.meta.url));
-const stageRoot = resolve(sourceRoot, "../../plugins/zcode-persistent-terminal");
+const repoRoot = resolve(sourceRoot, "../..");
+const stageRoot = resolve(repoRoot, "plugins/zcode-persistent-terminal");
 const runtimeRoot = join(stageRoot, "runtime");
 const uiRoot = join(stageRoot, "ui");
 const uiBuildRoot = join(sourceRoot, ".build-ui");
 const nodeModules = join(sourceRoot, "node_modules");
 const pluginManifest = JSON.parse(await readFile(join(sourceRoot, ".zcode-plugin/plugin.json"), "utf8"));
+const packageJson = JSON.parse(await readFile(join(sourceRoot, "package.json"), "utf8"));
 const pluginVersion = pluginManifest.version;
+assertEqual(packageJson.version, pluginVersion, "Plugin package/manifest version");
+const gitCommit = resolveGitCommit(repoRoot);
+assertOk(gitCommit, "Could not resolve Git commit; set SUPER_TERMINAL_GIT_COMMIT when building from a source archive");
+const sourceDateEpoch = getSourceDateEpoch(repoRoot);
+assertOk(sourceDateEpoch > 0, "SOURCE_DATE_EPOCH must resolve to a positive commit timestamp");
+const nodePtyPackage = JSON.parse(await readFile(join(nodeModules, "node-pty/package.json"), "utf8"));
+const esbuildPackage = JSON.parse(await readFile(join(nodeModules, "esbuild/package.json"), "utf8"));
 
 await rm(stageRoot, { recursive: true, force: true });
 await rm(uiBuildRoot, { recursive: true, force: true });
@@ -29,6 +47,7 @@ await build({
   external: ["node-pty"],
   minify: false,
   sourcemap: false,
+  legalComments: "none",
   logLevel: "info",
 });
 
@@ -138,6 +157,19 @@ await writeFile(join(uiRoot, "panel.html"), panelHtml, "utf8");
 
 const nodePtyTarget = join(runtimeRoot, "node_modules/node-pty");
 await cp(join(nodeModules, "node-pty"), nodePtyTarget, { recursive: true });
+if (process.platform === "linux") {
+  const linuxPrebuildRoot = join(nodePtyTarget, "prebuilds", `linux-${process.arch}`);
+  await mkdir(linuxPrebuildRoot, { recursive: true });
+  await cp(join(nodePtyTarget, "build/Release/pty.node"), join(linuxPrebuildRoot, "pty.node"));
+  await cp(join(nodePtyTarget, "build/Release/spawn-helper"), join(linuxPrebuildRoot, "spawn-helper"));
+  await chmod(join(linuxPrebuildRoot, "spawn-helper"), 0o755);
+}
+for (const helper of [
+  join(nodePtyTarget, "prebuilds/darwin-arm64/spawn-helper"),
+  join(nodePtyTarget, "prebuilds/darwin-x64/spawn-helper"),
+]) {
+  await chmod(helper, 0o755);
+}
 for (const removable of ["build", "third_party", "deps", "src", "scripts", "binding.gyp"]) {
   await rm(join(nodePtyTarget, removable), { recursive: true, force: true });
 }
@@ -151,6 +183,7 @@ await writeFile(
 
 await cp(join(sourceRoot, ".zcode-plugin"), join(stageRoot, ".zcode-plugin"), { recursive: true });
 await cp(join(sourceRoot, "README.md"), join(stageRoot, "README.md"));
+await cp(join(repoRoot, "LICENSE"), join(stageRoot, "LICENSE"));
 
 const noticePackages = [
   "@modelcontextprotocol/core",
@@ -187,22 +220,28 @@ for (const packageName of noticePackages) {
 notices.push("", "Full license texts are preserved under `licenses/` when provided by each package.");
 await writeFile(join(stageRoot, "THIRD_PARTY_NOTICES.md"), `${notices.join("\n")}\n`, "utf8");
 
-const serverHash = createHash("sha256").update(await readFile(join(runtimeRoot, "server.mjs"))).digest("hex");
-const panelHash = createHash("sha256").update(await readFile(join(uiRoot, "panel.html"))).digest("hex");
+const files = {};
+for (const name of await listFiles(stageRoot, new Set(["BUILD.json"]))) {
+  files[name] = sha256(await readFile(join(stageRoot, name)));
+}
 await writeFile(
   join(stageRoot, "BUILD.json"),
   `${JSON.stringify({
+    schemaVersion: 1,
     plugin: "zcode-persistent-terminal",
     version: pluginVersion,
-    builtAt: new Date().toISOString(),
+    builtAt: isoFromEpoch(sourceDateEpoch),
+    sourceDateEpoch,
+    gitCommit,
     node: process.version,
     platform: process.platform,
     arch: process.arch,
-    terminalBackend: process.platform === "win32" ? "winpty" : "posix",
-    files: {
-      "runtime/server.mjs": serverHash,
-      "ui/panel.html": panelHash,
+    terminalBackend: expectedBackend(process.platform),
+    toolchain: {
+      esbuild: esbuildPackage.version,
+      nodePty: nodePtyPackage.version,
     },
+    files,
   }, null, 2)}\n`,
   "utf8",
 );

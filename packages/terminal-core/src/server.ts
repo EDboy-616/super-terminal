@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { McpServer } from "@modelcontextprotocol/server";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
-import { TerminalError, TerminalStore, type ReadSessionResult, type TerminalSnapshot } from "./terminal-store.ts";
+import { TerminalError, TerminalStore, type ReadSessionResult, type RunSessionResult, type TerminalSnapshot } from "./terminal-store.ts";
 
 const VERSION = "0.1.0";
 
@@ -127,6 +127,7 @@ interface ToolConfig {
   readOnly?: boolean;
   destructive?: boolean;
   idempotent?: boolean;
+  openWorld?: boolean;
   timeoutMs?: number;
 }
 
@@ -145,9 +146,9 @@ function registerTool(
         readOnlyHint: config.readOnly ?? false,
         destructiveHint: config.destructive ?? false,
         idempotentHint: config.idempotent ?? false,
-        openWorldHint: false,
+        openWorldHint: config.openWorld ?? false,
       },
-      ...(config.timeoutMs ? { timeoutMs: config.timeoutMs } : {}),
+      _meta: config.timeoutMs ? { timeoutMs: config.timeoutMs } : undefined,
     },
     async (input) => {
       try {
@@ -177,10 +178,13 @@ function snapshotText(snapshot: TerminalSnapshot): string {
     .join("\n");
 }
 
-function readText(result: ReadSessionResult): string {
+function readText(result: ReadSessionResult | RunSessionResult): string {
   const header = `[${result.session.name}] ${result.session.id}`;
   const body = result.output || "[no new output]";
-  return `${header}\n${body}${result.truncated ? "\n[older output was truncated]" : ""}`;
+  const lifecycle = "commandId" in result
+    ? `\n[command ${result.commandId} ${result.completion}${result.timedOut ? " (timed out)" : ""} exit=${result.exitCodeKnown ? result.exitCode : "unknown"}]`
+    : "";
+  return `${header}\n${body}${result.truncated ? "\n[older output was truncated]" : ""}${lifecycle}`;
 }
 
 registerTool(
@@ -188,6 +192,7 @@ registerTool(
   {
     title: "Create terminal session",
     description: "Create a new persistent PTY terminal session and make it active. Multiple sessions can run in parallel.",
+    openWorld: true,
     inputSchema: z.object({
       name: z.string().max(60).optional().describe("Optional display name."),
       cwd: z.string().optional().describe("Optional working directory. Defaults to the configured workspace."),
@@ -242,10 +247,11 @@ registerTool(
       submit: z.boolean().default(true).describe("Append Enter after the text."),
     }),
     destructive: true,
+    openWorld: true,
   },
-  (input) => {
+  async (input) => {
     const id = store.resolveSessionId(input.sessionId);
-    const session = store.write(id, input.input, input.submit);
+    const session = await store.write(id, input.input, input.submit);
     return { text: `Wrote ${input.input.length} character(s) to ${session.name} (${session.id}).`, structured: { session } };
   },
 );
@@ -254,7 +260,7 @@ registerTool(
   "terminal_run",
   {
     title: "Run terminal command",
-    description: "Run a command in a persistent terminal session and wait until output is quiet or the timeout expires.",
+    description: "Run a command in a persistent terminal session and wait until output is quiet or the timeout expires. Returns command lifecycle metadata and captures exit codes for PowerShell 7 and POSIX shells.",
     inputSchema: z.object({
       sessionId: z.string().optional(),
       command: z.string().min(1).max(100_000),
@@ -262,6 +268,7 @@ registerTool(
       quietMs: z.number().int().min(50).max(10_000).default(400),
     }),
     destructive: true,
+    openWorld: true,
     timeoutMs: 130_000,
   },
   async (input) => {
@@ -288,7 +295,7 @@ registerTool(
     timeoutMs: 130_000,
   },
   async (input) => {
-    const id = store.resolveSessionId(input.sessionId);
+    const id = store.resolveSessionId(input.sessionId, false);
     if (input.waitMs > 0) await store.waitForQuiet(id, { since: input.since, timeoutMs: input.waitMs, quietMs: input.quietMs });
     const result = store.read(id, { since: input.since, tail: input.tail, raw: input.raw });
     return { text: readText(result), structured: result };
@@ -306,9 +313,9 @@ registerTool(
       rows: z.number().int().min(5).max(200),
     }),
   },
-  (input) => {
-    const id = store.resolveSessionId(input.sessionId);
-    const session = store.resize(id, input.cols, input.rows);
+  async (input) => {
+    const id = store.resolveSessionId(input.sessionId, false);
+    const session = await store.resize(id, input.cols, input.rows);
     return { text: `Resized ${session.name} to ${session.cols}x${session.rows}.`, structured: { session } };
   },
 );
@@ -322,8 +329,8 @@ registerTool(
     destructive: true,
     idempotent: true,
   },
-  (input) => {
-    store.close(input.sessionId);
+  async (input) => {
+    await store.close(input.sessionId);
     const snapshot = store.snapshot();
     return { text: `Closed terminal session ${input.sessionId}.\n${snapshotText(snapshot)}`, structured: snapshot };
   },
@@ -333,7 +340,7 @@ let stopping = false;
 async function shutdown(): Promise<void> {
   if (stopping) return;
   stopping = true;
-  store.closeAll();
+  await store.closeAll();
   await server.close().catch(() => undefined);
   process.exit(0);
 }

@@ -4,7 +4,7 @@
     {
       "name": "zcode-persistent-terminal",
       "source": "./zcode-persistent-terminal",
-      "version": "0.4.9",
+      "version": "0.5.0-beta.1",
       "description": "在 ZCode 右侧打开暗色持久终端，以顶部标签管理多个 PTY 会话，并自动区分正负数字颜色。",
       "displayName": "持久终端",
       "displayName_i18n": {

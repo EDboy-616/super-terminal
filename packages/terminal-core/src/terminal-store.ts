@@ -1,5 +1,7 @@
 import nodePty from "node-pty";
+import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
+import { isAbsolute, join, resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
 export class TerminalError extends Error {
@@ -16,7 +18,11 @@ export interface TerminalStoreOptions {
   cwd: string;
   shell?: string;
   args?: string[];
+  env?: Record<string, string>;
   maxOutputBytes?: number;
+  maxOutputChunks?: number;
+  maxOutputAgeMs?: number;
+  maxPendingWriteBytes?: number;
   maxSessions?: number;
 }
 
@@ -40,6 +46,7 @@ export interface SessionInfo {
   createdAt: string;
   updatedAt: string;
   outputBytes: number;
+  outputChunks: number;
   sequence: number;
 }
 
@@ -61,27 +68,95 @@ export interface ReadSessionResult {
   truncated: boolean;
 }
 
+export type RunCompletion = "quiet" | "timeout" | "session_exited" | "cancelled";
+
+export interface RunSessionResult extends ReadSessionResult {
+  commandId: string;
+  startedAt: string;
+  finishedAt: string;
+  completion: RunCompletion;
+  timedOut: boolean;
+  cancelled: boolean;
+  exitCode: number | null;
+  exitCodeKnown: boolean;
+}
+
 export interface TerminalSnapshot {
   version: number;
   activeSessionId: string | null;
   sessions: SessionInfo[];
 }
 
+interface InternalChunk extends OutputChunk {
+  receivedAt: number;
+}
+
 interface InternalSession extends SessionInfo {
   pty: import("node-pty").IPty;
-  chunks: OutputChunk[];
+  chunks: InternalChunk[];
   ready: Promise<void>;
   isReady: boolean;
   pendingWrites: string[];
+  pendingWriteBytes: number;
   markReady: () => void;
+  operationTail: Promise<void>;
+  closing: boolean;
+  closePromise?: Promise<void>;
+  exited: Promise<void>;
+  resolveExited: () => void;
+  discardedHistory: boolean;
 }
 
 const DEFAULT_MAX_OUTPUT_BYTES = 1024 * 1024;
+const DEFAULT_MAX_OUTPUT_CHUNKS = 4096;
+const DEFAULT_MAX_OUTPUT_AGE_MS = 10 * 60 * 1000;
+const DEFAULT_MAX_PENDING_WRITE_BYTES = 1024 * 1024;
 const DEFAULT_MAX_SESSIONS = 12;
 const MIN_COLS = 20;
 const MAX_COLS = 500;
 const MIN_ROWS = 5;
 const MAX_ROWS = 200;
+const CLOSE_GRACE_MS = 1_500;
+const CLOSE_FORCE_MS = 1_000;
+const KILL_TIMEOUT_MS = 5_000;
+
+const ENV_ALLOWLIST = new Set([
+  "path",
+  "pathext",
+  "systemroot",
+  "systemdrive",
+  "comspec",
+  "windir",
+  "temp",
+  "tmp",
+  "userprofile",
+  "homedrive",
+  "homepath",
+  "appdata",
+  "localappdata",
+  "programdata",
+  "programfiles",
+  "programfiles(x86)",
+  "commonprogramfiles",
+  "commonprogramfiles(x86)",
+  "os",
+  "processor_architecture",
+  "number_of_processors",
+  "username",
+  "userdomain",
+  "home",
+  "user",
+  "logname",
+  "shell",
+  "lang",
+  "language",
+  "lc_all",
+  "lc_ctype",
+  "tmpdir",
+  "display",
+  "wayland_display",
+  "ssh_auth_sock",
+]);
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -97,11 +172,58 @@ function defaultShell(): string {
   return process.env.SHELL || "/bin/bash";
 }
 
+function shellName(shell: string): string {
+  return shell.split(/[\\/]/).pop()?.toLowerCase() || "";
+}
+
+/**
+ * Windows spawns the shell through `CreateProcess`, which never expands a bare
+ * command name into an executable: `pwsh` fails with "File not found" while
+ * `pwsh.exe` resolves. Node-pty only searches `PATH` for the exact file name,
+ * so resolve the command to a concrete executable before spawning it.
+ */
+function resolveShellExecutable(shell: string): string {
+  if (process.platform !== "win32") return shell;
+  const command = shell.trim();
+  if (!command) return shell;
+  if (command.includes("\\") || command.includes("/")) {
+    const absolute = isAbsolute(command) ? command : resolve(process.cwd(), command);
+    return existsSync(absolute) ? absolute : shell;
+  }
+  const extensions = (process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean);
+  const names = [command, ...extensions.map((extension) => `${command}${extension.toLowerCase()}`)];
+  for (const directory of (process.env.PATH ?? "").split(";").filter(Boolean)) {
+    for (const name of names) {
+      const candidate = join(directory, name);
+      if (existsSync(candidate)) return candidate;
+    }
+  }
+  return shell;
+}
+
+function validateShell(shell: string): void {
+  if (process.platform === "win32" && (shellName(shell) === "powershell" || shellName(shell) === "powershell.exe")) {
+    throw new TerminalError("unsupported_shell", "Windows PowerShell 5.1 is not supported. Use PowerShell 7 (pwsh.exe).");
+  }
+}
+
 function defaultArgs(shell: string): string[] {
-  const name = shell.split(/[\\/]/).pop()?.toLowerCase() || "";
+  const name = shellName(shell);
   if (name === "pwsh" || name === "pwsh.exe") return ["-NoProfile", "-NoLogo"];
-  if (name === "powershell" || name === "powershell.exe") return ["-NoProfile", "-NoLogo"];
   return [];
+}
+
+function terminalEnvironment(extra: Record<string, string> | undefined): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined && ENV_ALLOWLIST.has(key.toLowerCase())) env[key] = value;
+  }
+  return {
+    ...env,
+    ...extra,
+    TERM: "xterm-256color",
+    COLORTERM: "truecolor",
+  };
 }
 
 function boundedInteger(value: number | undefined, fallback: number, min: number, max: number, label: string): number {
@@ -123,6 +245,83 @@ function tailLines(text: string, count: number): string {
   return lines.slice(-count).join("");
 }
 
+function wrapCommand(shell: string, command: string, marker: string): { text: string; capturesExitCode: boolean } {
+  if (command.includes("\n") || command.includes("\r")) return { text: command, capturesExitCode: false };
+  const name = shellName(shell);
+  if (name === "pwsh" || name === "pwsh.exe") {
+    return {
+      capturesExitCode: true,
+      text: `$__superTerminalPreviousExitCode = $LASTEXITCODE; $global:LASTEXITCODE = $null; ${command}; $__superTerminalCode = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } elseif ($?) { 0 } else { 1 }; Write-Output ([Environment]::NewLine + "${marker}:" + $__superTerminalCode); $global:LASTEXITCODE = $__superTerminalPreviousExitCode; Remove-Variable __superTerminalPreviousExitCode,__superTerminalCode -ErrorAction SilentlyContinue`,
+    };
+  }
+  if (name === "bash" || name === "sh" || name === "zsh") {
+    return {
+      capturesExitCode: true,
+      text: `${command}; __super_terminal_code=$?; printf '\\n${marker}:%s\\n' "$__super_terminal_code"; unset __super_terminal_code`,
+    };
+  }
+  return { text: command, capturesExitCode: false };
+}
+
+function stripInternalCommandEcho(text: string, marker: string): string {
+  return text
+    .split(/(?<=\n)/)
+    .filter((line) => !line.includes(marker) && !line.includes("__superTerminal") && !line.includes("__super_terminal_code"))
+    .join("");
+}
+
+function extractExitCode(
+  output: string,
+  marker: string,
+  echoedCommand: string,
+): { output: string; exitCode: number | null; known: boolean } {
+  const clean = stripVTControlCharacters(output).split(echoedCommand).join("");
+  const match = new RegExp(`\\n?${marker}:(-?\\d+)\\r?\\n?`).exec(clean);
+  if (!match) return { output: stripInternalCommandEcho(clean, marker), exitCode: null, known: false };
+  return {
+    output: stripInternalCommandEcho(clean.replace(new RegExp(`\\n?${marker}:-?\\d+\\r?\\n?`), ""), marker),
+    exitCode: Number(match[1]),
+    known: true,
+  };
+}
+
+function signalProcessTree(pid: number, signal: NodeJS.Signals): boolean {
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
+  try {
+    process.kill(-pid, signal);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
+    try {
+      process.kill(pid, signal);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+function killWindowsTree(pid: number): Promise<void> {
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return Promise.resolve();
+  return new Promise((resolve) => {
+    const child = spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
+      windowsHide: true,
+      stdio: "ignore",
+    });
+    const timer = setTimeout(() => {
+      child.kill();
+      resolve();
+    }, KILL_TIMEOUT_MS);
+    timer.unref?.();
+    const finish = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    child.once("error", finish);
+    child.once("exit", finish);
+  });
+}
+
 export class TerminalStore {
   private readonly options: Required<TerminalStoreOptions>;
   private readonly sessions = new Map<string, InternalSession>();
@@ -132,12 +331,24 @@ export class TerminalStore {
   private nextSessionNumber = 1;
 
   constructor(options: TerminalStoreOptions) {
+    const shell = resolveShellExecutable(options.shell || defaultShell());
+    validateShell(shell);
     this.options = {
       cwd: options.cwd,
-      shell: options.shell || defaultShell(),
-      args: options.args || defaultArgs(options.shell || defaultShell()),
-      maxOutputBytes: options.maxOutputBytes || DEFAULT_MAX_OUTPUT_BYTES,
-      maxSessions: options.maxSessions || DEFAULT_MAX_SESSIONS,
+      shell,
+      args: options.args ?? defaultArgs(shell),
+      env: options.env || {},
+      maxOutputBytes: boundedInteger(options.maxOutputBytes, DEFAULT_MAX_OUTPUT_BYTES, 1, 16 * 1024 * 1024, "maxOutputBytes"),
+      maxOutputChunks: boundedInteger(options.maxOutputChunks, DEFAULT_MAX_OUTPUT_CHUNKS, 1, 65_536, "maxOutputChunks"),
+      maxOutputAgeMs: boundedInteger(options.maxOutputAgeMs, DEFAULT_MAX_OUTPUT_AGE_MS, 1, 24 * 60 * 60 * 1000, "maxOutputAgeMs"),
+      maxPendingWriteBytes: boundedInteger(
+        options.maxPendingWriteBytes,
+        DEFAULT_MAX_PENDING_WRITE_BYTES,
+        1,
+        16 * 1024 * 1024,
+        "maxPendingWriteBytes",
+      ),
+      maxSessions: boundedInteger(options.maxSessions, DEFAULT_MAX_SESSIONS, 1, 64, "maxSessions"),
     };
   }
 
@@ -155,8 +366,13 @@ export class TerminalStore {
       const oldestExited = [...this.sessions.values()]
         .filter((session) => session.status === "exited")
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
-      if (oldestExited) this.close(oldestExited.id);
-      else throw new TerminalError("session_limit", `At most ${this.options.maxSessions} terminal sessions can be open.`);
+      if (oldestExited) {
+        this.sessions.delete(oldestExited.id);
+        oldestExited.resolveExited();
+        this.changed();
+      } else {
+        throw new TerminalError("session_limit", `At most ${this.options.maxSessions} terminal sessions can be open.`);
+      }
     }
 
     const cols = boundedInteger(input.cols, 80, MIN_COLS, MAX_COLS, "cols");
@@ -177,12 +393,8 @@ export class TerminalStore {
         cols,
         rows,
         cwd,
-        env: {
-          ...process.env,
-          TERM: "xterm-256color",
-          COLORTERM: "truecolor",
-        },
-        useConpty: false,
+        env: terminalEnvironment(this.options.env),
+        useConpty: process.platform === "win32",
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -192,6 +404,10 @@ export class TerminalStore {
     let resolveReady!: () => void;
     const ready = new Promise<void>((resolve) => {
       resolveReady = resolve;
+    });
+    let resolveExited!: () => void;
+    const exited = new Promise<void>((resolve) => {
+      resolveExited = resolve;
     });
     const session: InternalSession = {
       id,
@@ -206,13 +422,20 @@ export class TerminalStore {
       createdAt: now,
       updatedAt: now,
       outputBytes: 0,
+      outputChunks: 0,
       sequence: 0,
       pty,
       chunks: [],
       ready,
       isReady: false,
       pendingWrites: [],
+      pendingWriteBytes: 0,
       markReady: () => undefined,
+      operationTail: Promise.resolve(),
+      closing: false,
+      exited,
+      resolveExited,
+      discardedHistory: false,
     };
 
     this.sessions.set(id, session);
@@ -222,11 +445,12 @@ export class TerminalStore {
       if (session.isReady) return;
       session.isReady = true;
       if (readyTimer) clearTimeout(readyTimer);
-      if (this.sessions.has(id)) {
+      if (this.sessions.has(id) && !session.closing) {
         for (const pending of session.pendingWrites) session.pty.write(pending);
-        session.pendingWrites.length = 0;
-        this.changed();
       }
+      session.pendingWrites.length = 0;
+      session.pendingWriteBytes = 0;
+      if (this.sessions.has(id)) this.changed();
       resolveReady();
     };
     const scheduleReady = () => {
@@ -245,13 +469,15 @@ export class TerminalStore {
     });
     pty.onExit(({ exitCode, signal }) => {
       const current = this.sessions.get(id);
-      if (!current) return;
-      current.status = "exited";
-      current.exitCode = exitCode ?? null;
-      current.signal = signal ?? null;
-      current.updatedAt = new Date().toISOString();
+      if (current) {
+        current.status = "exited";
+        current.exitCode = exitCode ?? null;
+        current.signal = signal ?? null;
+        current.updatedAt = new Date().toISOString();
+        this.changed();
+      }
       markReady();
-      this.changed();
+      resolveExited();
     });
     this.changed();
     return this.info(session);
@@ -280,7 +506,7 @@ export class TerminalStore {
     return this.info(session);
   }
 
-  resolveSessionId(sessionId?: string): string {
+  resolveSessionId(sessionId?: string, createIfMissing = true): string {
     if (sessionId) return this.require(sessionId).id;
     if (this.activeId && this.sessions.has(this.activeId)) return this.activeId;
     const first = this.list()[0];
@@ -289,42 +515,31 @@ export class TerminalStore {
       this.changed();
       return first.id;
     }
+    if (!createIfMissing) {
+      throw new TerminalError("session_not_found", "No terminal session is open. Create one before reading or resizing.");
+    }
     return this.create().id;
   }
 
-  write(sessionId: string, input: string, submit = false): SessionInfo {
+  write(sessionId: string, input: string, submit = false): Promise<SessionInfo> {
     const session = this.require(sessionId);
-    if (session.status !== "running") {
-      throw new TerminalError("session_exited", `Terminal session ${session.name} has exited.`);
-    }
-    const data = submit ? `${input}\r` : input;
-    if (session.isReady) session.pty.write(data);
-    else session.pendingWrites.push(data);
-    session.updatedAt = new Date().toISOString();
-    this.changed();
-    return this.info(session);
+    return this.enqueue(session, () => this.writeNow(session, input, submit));
   }
 
-  resize(sessionId: string, cols: number, rows: number): SessionInfo {
+  resize(sessionId: string, cols: number, rows: number): Promise<SessionInfo> {
     const session = this.require(sessionId);
-    const nextCols = boundedInteger(cols, session.cols, MIN_COLS, MAX_COLS, "cols");
-    const nextRows = boundedInteger(rows, session.rows, MIN_ROWS, MAX_ROWS, "rows");
-    if (session.status === "running") session.pty.resize(nextCols, nextRows);
-    session.cols = nextCols;
-    session.rows = nextRows;
-    session.updatedAt = new Date().toISOString();
-    this.changed();
-    return this.info(session);
+    return this.enqueue(session, () => this.resizeNow(session, cols, rows));
   }
 
   read(sessionId: string, input: ReadSessionInput = {}): ReadSessionResult {
     const session = this.require(sessionId);
     let chunks: OutputChunk[];
-    let truncated = false;
+    let truncated = session.discardedHistory;
     if (input.since !== undefined) {
       chunks = session.chunks.filter((chunk) => chunk.sequence > input.since!);
       const oldest = session.chunks[0];
-      truncated = Boolean(oldest && input.since < oldest.sequence - 1);
+      truncated = Boolean(oldest && input.since < oldest.sequence - 1)
+        || (session.discardedHistory && Boolean(oldest && input.since < oldest.sequence));
     } else {
       chunks = session.chunks;
     }
@@ -340,19 +555,104 @@ export class TerminalStore {
     };
   }
 
-  async run(sessionId: string, command: string, timeoutMs = 30_000, quietMs = 400): Promise<ReadSessionResult> {
+  run(sessionId: string, command: string, timeoutMs = 30_000, quietMs = 400): Promise<RunSessionResult> {
     const session = this.require(sessionId);
-    await session.ready;
-    const since = session.sequence;
-    this.write(sessionId, command, true);
-    await this.waitForQuiet(sessionId, { since, timeoutMs, quietMs });
-    return this.read(sessionId, { since, raw: false });
+    return this.enqueue(session, async () => {
+      if (session.closing) throw new TerminalError("session_closing", `Terminal session ${session.name} is closing.`);
+      await session.ready;
+      const commandId = crypto.randomUUID();
+      const marker = `__SUPER_TERMINAL_${commandId.replaceAll("-", "_")}__`;
+      const wrapped = wrapCommand(session.shell, command, marker);
+      const startedAt = new Date().toISOString();
+      const since = session.sequence;
+      this.writeNow(session, wrapped.text, true);
+      const { result, completion: waitedCompletion } = await this.waitForQuietState(sessionId, { since, timeoutMs, quietMs });
+      const captured = wrapped.capturesExitCode
+        ? extractExitCode(this.read(sessionId, { since, raw: true }).output, marker, wrapped.text)
+        : { output: result.output, exitCode: null, known: false };
+      const completion: RunCompletion = captured.known ? "quiet" : waitedCompletion;
+      return {
+        ...result,
+        output: captured.output,
+        commandId,
+        startedAt,
+        finishedAt: new Date().toISOString(),
+        completion,
+        timedOut: completion === "timeout",
+        cancelled: completion === "cancelled",
+        exitCode: captured.exitCode,
+        exitCodeKnown: captured.known,
+      };
+    });
   }
 
-  async waitForQuiet(
+  waitForQuiet(
     sessionId: string,
     options: { since?: number; timeoutMs: number; quietMs: number },
   ): Promise<ReadSessionResult> {
+    return this.waitForQuietState(sessionId, options).then(({ result }) => result);
+  }
+
+  close(sessionId: string): Promise<void> {
+    const session = this.sessions.get(sessionId);
+    if (!session) return Promise.resolve();
+    return this.closeSession(session);
+  }
+
+  closeAll(): Promise<void> {
+    const sessions = [...this.sessions.values()];
+    for (const session of sessions) session.closing = true;
+    return Promise.all(sessions.map((session) => this.closeSession(session))).then(() => {
+      this.activeId = null;
+      this.changed();
+    });
+  }
+
+  private enqueue<T>(session: InternalSession, operation: () => T | Promise<T>): Promise<T> {
+    const result = session.operationTail.then(operation);
+    session.operationTail = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
+  private writeNow(session: InternalSession, input: string, submit: boolean): SessionInfo {
+    if (session.closing) throw new TerminalError("session_closing", `Terminal session ${session.name} is closing.`);
+    if (session.status !== "running") {
+      throw new TerminalError("session_exited", `Terminal session ${session.name} has exited.`);
+    }
+    const data = submit ? `${input}\r` : input;
+    const bytes = Buffer.byteLength(data, "utf8");
+    if (bytes > this.options.maxPendingWriteBytes) {
+      throw new TerminalError("write_too_large", `Write exceeds the ${this.options.maxPendingWriteBytes} byte limit.`);
+    }
+    if (!session.isReady && session.pendingWriteBytes + bytes > this.options.maxPendingWriteBytes) {
+      throw new TerminalError("write_queue_limit", "Pending terminal writes exceed the configured byte limit.");
+    }
+    if (session.isReady) session.pty.write(data);
+    else {
+      session.pendingWrites.push(data);
+      session.pendingWriteBytes += bytes;
+    }
+    session.updatedAt = new Date().toISOString();
+    this.changed();
+    return this.info(session);
+  }
+
+  private resizeNow(session: InternalSession, cols: number, rows: number): SessionInfo {
+    if (session.closing) throw new TerminalError("session_closing", `Terminal session ${session.name} is closing.`);
+    const nextCols = boundedInteger(cols, session.cols, MIN_COLS, MAX_COLS, "cols");
+    const nextRows = boundedInteger(rows, session.rows, MIN_ROWS, MAX_ROWS, "rows");
+    if (session.status === "running") session.pty.resize(nextCols, nextRows);
+    session.cols = nextCols;
+    session.rows = nextRows;
+    session.updatedAt = new Date().toISOString();
+    this.changed();
+    return this.info(session);
+  }
+
+  private async waitForQuietState(
+    sessionId: string,
+    options: { since?: number; timeoutMs: number; quietMs: number },
+  ): Promise<{ result: ReadSessionResult; completion: RunCompletion }> {
     const session = this.require(sessionId);
     await session.ready;
     const timeoutMs = boundedInteger(options.timeoutMs, 30_000, 0, 120_000, "timeoutMs");
@@ -361,45 +661,70 @@ export class TerminalStore {
     let lastSequence = since;
     let lastChange = Date.now();
     const deadline = Date.now() + timeoutMs;
+    let completion: RunCompletion = "timeout";
 
     while (Date.now() < deadline) {
       await delay(Math.min(50, Math.max(1, deadline - Date.now())));
-      const current = this.require(sessionId);
+      const current = this.sessions.get(sessionId);
+      if (!current || current.closing) {
+        completion = "cancelled";
+        break;
+      }
+      if (current.status === "exited") {
+        completion = "session_exited";
+        break;
+      }
       if (current.sequence !== lastSequence) {
         lastSequence = current.sequence;
         lastChange = Date.now();
       }
-      if (Date.now() - lastChange >= quietMs) break;
-    }
-
-    return this.read(sessionId, { since, raw: false });
-  }
-
-  close(sessionId: string): void {
-    const session = this.sessions.get(sessionId);
-    if (!session) return;
-    this.sessions.delete(sessionId);
-    session.markReady();
-    try {
-      session.pty.kill();
-    } catch {
-      // The process may already have exited between the status check and kill.
-    }
-    if (this.activeId === sessionId) this.activeId = this.list()[0]?.id || null;
-    this.changed();
-  }
-
-  closeAll(): void {
-    for (const session of [...this.sessions.values()]) {
-      this.sessions.delete(session.id);
-      session.markReady();
-      try {
-        session.pty.kill();
-      } catch {
-        // Best-effort shutdown.
+      if (Date.now() - lastChange >= quietMs) {
+        completion = "quiet";
+        break;
       }
     }
-    this.activeId = null;
+
+    return { result: this.read(sessionId, { since, raw: false }), completion };
+  }
+
+  private closeSession(session: InternalSession): Promise<void> {
+    if (session.closePromise) return session.closePromise;
+    session.closing = true;
+    session.closePromise = this.enqueue(session, () => this.closeNow(session));
+    return session.closePromise;
+  }
+
+  private async closeNow(session: InternalSession): Promise<void> {
+    session.markReady();
+    if (session.status === "running") {
+      if (process.platform === "win32") {
+        await killWindowsTree(session.pty.pid);
+        try {
+          session.pty.kill();
+        } catch {
+          // The process may already have exited between the status check and kill.
+        }
+      } else {
+        signalProcessTree(session.pty.pid, "SIGTERM");
+      }
+      const exited = await Promise.race([
+        session.exited.then(() => true),
+        delay(CLOSE_GRACE_MS).then(() => false),
+      ]);
+      if (!exited) {
+        if (process.platform === "win32") await killWindowsTree(session.pty.pid);
+        else signalProcessTree(session.pty.pid, "SIGKILL");
+        try {
+          session.pty.kill();
+        } catch {
+          // Best-effort forced shutdown.
+        }
+        await Promise.race([session.exited, delay(CLOSE_FORCE_MS)]);
+      }
+    }
+    session.resolveExited();
+    if (this.sessions.get(session.id) === session) this.sessions.delete(session.id);
+    if (this.activeId === session.id) this.activeId = this.list()[0]?.id || null;
     this.changed();
   }
 
@@ -423,6 +748,7 @@ export class TerminalStore {
       createdAt: session.createdAt,
       updatedAt: session.updatedAt,
       outputBytes: session.outputBytes,
+      outputChunks: session.chunks.length,
       sequence: session.sequence,
     };
   }
@@ -440,20 +766,28 @@ export class TerminalStore {
   private appendOutput(sessionId: string, text: string): void {
     const session = this.sessions.get(sessionId);
     if (!session || !text) return;
+    const receivedAt = Date.now();
     session.sequence += 1;
-    session.chunks.push({ sequence: session.sequence, text });
+    session.chunks.push({ sequence: session.sequence, text, receivedAt });
     session.outputBytes += Buffer.byteLength(text, "utf8");
     session.updatedAt = new Date().toISOString();
 
-    while (session.outputBytes > this.options.maxOutputBytes && session.chunks.length > 1) {
-      const removed = session.chunks.shift();
-      if (removed) session.outputBytes -= Buffer.byteLength(removed.text, "utf8");
+    while (session.chunks.length > 1) {
+      const oldest = session.chunks[0];
+      const overBytes = session.outputBytes > this.options.maxOutputBytes;
+      const overChunks = session.chunks.length > this.options.maxOutputChunks;
+      const expired = receivedAt - oldest.receivedAt > this.options.maxOutputAgeMs;
+      if (!overBytes && !overChunks && !expired) break;
+      session.chunks.shift();
+      session.outputBytes -= Buffer.byteLength(oldest.text, "utf8");
+      session.discardedHistory = true;
     }
     if (session.outputBytes > this.options.maxOutputBytes && session.chunks.length === 1) {
       const chunk = session.chunks[0];
       const buffer = Buffer.from(chunk.text, "utf8");
       chunk.text = buffer.subarray(buffer.length - this.options.maxOutputBytes).toString("utf8");
       session.outputBytes = Buffer.byteLength(chunk.text, "utf8");
+      session.discardedHistory = true;
     }
     this.changed();
   }

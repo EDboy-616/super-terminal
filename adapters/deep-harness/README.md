@@ -68,6 +68,10 @@ node adapters/deep-harness/test/e2e.mjs
 4. 关闭全部会话
 5. 返回 `DSH_E2E_OK ALPHA_OK BETA_OK GAMMA_OK`
 
+E2E 会把 `DSH_E2E_PROFILE`（默认 `headless`）复制到临时 `DSH_HOME`，只在该副本中注入或更新 `persistent-terminal` MCP 配置；认证文件也会复制到临时目录。用户真实 profile 和 MCP 配置不会被修改。Windows 使用 `pwsh`，Unix 使用 `/bin/bash`。
+
+未找到 launcher 时输出 `DSH_E2E_SKIP: runtime_not_found`；源 profile 不存在时输出 `DSH_E2E_SKIP: profile_not_found`；缺少凭据时输出 `DSH_E2E_SKIP: no_credential`。这些 skip 均以退出码 `0` 结束。可用 `DSH_BIN` 指定 launcher，用 `DSH_E2E_WORKSPACE` 覆盖终端工作目录，用 `DSH_E2E_TIMEOUT_MS` 调整超时；真实 Agent 调用需要源 profile 已配置可用的模型凭据。
+
 ## 边界
 
 - 当前适配器只桥接 MCP 工具，不提供 DeepSeek Harness 右侧终端面板。
