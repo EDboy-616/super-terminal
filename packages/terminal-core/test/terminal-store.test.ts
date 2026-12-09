@@ -124,14 +124,14 @@ function createReadyStoreWithSocket(
   t: TestContext,
   socket: Writable,
   options: Omit<ConstructorParameters<typeof TerminalStore>[0], "cwd"> & { cwd?: string } = {},
-): { store: TerminalStore; sessionId: string; session: any } {
-  installFakePty(t, socket);
+): { store: TerminalStore; sessionId: string; session: any; emitData: (data: string) => void } {
+  const fakePty = installFakePty(t, socket);
   const store = new TerminalStore({ cwd: process.cwd(), shell: "pwsh", ...options });
   const session = store.create({ name: "synthetic" });
   const internal = internalSession(store, session.id);
   internal.markReady();
   t.after(() => store.closeAll());
-  return { store, sessionId: session.id, session: internal };
+  return { store, sessionId: session.id, session: internal, emitData: fakePty.emitData };
 }
 
 function findGitBash(): string | null {
@@ -800,11 +800,13 @@ test("counts in-flight bytes toward the pending write limit", async (t) => {
 
 test("run waits for the ConPTY write callback before waiting for quiet", async (t) => {
   const { socket, setWrite } = createSyntheticSocket();
-  setWrite((_data, callback) => {
+  let written = "";
+  setWrite((data, callback) => {
+    written = data;
     void callback;
     return false;
   });
-  const { store, sessionId, session } = createReadyStoreWithSocket(t, socket);
+  const { store, sessionId, session, emitData } = createReadyStoreWithSocket(t, socket);
 
   let settled = false;
   const running = store.run(sessionId, "Write-Output 'RUN_FLUSH'", 100, 50).then((result) => {
@@ -816,8 +818,43 @@ test("run waits for the ConPTY write callback before waiting for quiet", async (
   await delay(30);
   assert.equal(settled, false);
   session.activeWrite.finish();
+  const beginMarker = /__SUPER_TERMINAL_BEGIN_[0-9a-f_]+__/.exec(written)?.[0];
+  const marker = /__SUPER_TERMINAL_[0-9a-f_]+__/.exec(written)?.[0];
+  assert.ok(beginMarker);
+  assert.ok(marker);
+  emitData(`\x1b[m\r\n${beginMarker}\r\nRUN_FLUSH\r\n${marker}:0\r\n`);
   const result = await running;
   assert.equal(result.completion, "quiet");
+});
+
+test("run waits for the completion marker instead of returning on an early quiet gap", async (t) => {
+  const { socket, setWrite } = createSyntheticSocket();
+  const fakePty = installFakePty(t, socket);
+  const store = new TerminalStore({ cwd: process.cwd(), shell: "pwsh" });
+  t.after(() => store.closeAll());
+  const session = store.create({ name: "late-command" });
+  internalSession(store, session.id).markReady();
+
+  setWrite((data, callback) => {
+    const wrapped = data.replace(/\r$/, "");
+    const beginMarker = /__SUPER_TERMINAL_BEGIN_[0-9a-f_]+__/.exec(wrapped)?.[0];
+    const marker = /__SUPER_TERMINAL_[0-9a-f_]+__/.exec(wrapped)?.[0];
+    assert.ok(beginMarker);
+    assert.ok(marker);
+    queueMicrotask(() => fakePty.emitData(`\x1b[?25l${wrapped}\x1b[?25h`));
+    setTimeout(() => {
+      fakePty.emitData(`\x1b[m\r\n${beginMarker}\r\nLATE_COMMAND_OK\r\n${marker}:0\r\n`);
+    }, 150);
+    callback?.();
+    return true;
+  });
+
+  const startedAt = Date.now();
+  const result = await store.run(session.id, "Write-Output 'LATE_COMMAND_OK'", 1_000, 50);
+  assert.ok(Date.now() - startedAt >= 120, "run returned before the command completion marker");
+  assert.match(result.output, /LATE_COMMAND_OK/);
+  assert.equal(result.exitCodeKnown, true);
+  assert.equal(result.exitCode, 0);
 });
 
 test("applies real ConPTY callback backpressure while preserving FIFO output", { timeout: 30_000 }, async (t) => {

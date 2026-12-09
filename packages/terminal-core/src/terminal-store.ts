@@ -810,7 +810,12 @@ export class TerminalStore {
       const startedAt = new Date().toISOString();
       const since = session.sequence;
       await this.writeNow(session, wrapped.text, true);
-      const { result, completion: waitedCompletion } = await this.waitForQuietState(sessionId, { since, timeoutMs, quietMs });
+      const { result, completion: waitedCompletion } = await this.waitForQuietState(sessionId, {
+        since,
+        timeoutMs,
+        quietMs,
+        marker: wrapped.capturesExitCode ? marker : undefined,
+      });
       const captured = wrapped.capturesExitCode
         ? extractExitCode(this.read(sessionId, { since, raw: true }).output, marker, beginMarker, wrapped.text)
         : { output: result.output, exitCode: null, known: false };
@@ -1051,7 +1056,7 @@ export class TerminalStore {
 
   private async waitForQuietState(
     sessionId: string,
-    options: { since?: number; timeoutMs: number; quietMs: number },
+    options: { since?: number; timeoutMs: number; quietMs: number; marker?: string },
   ): Promise<{ result: ReadSessionResult; completion: RunCompletion }> {
     const session = this.require(sessionId);
     await session.ready;
@@ -1078,7 +1083,13 @@ export class TerminalStore {
         lastSequence = current.sequence;
         lastChange = Date.now();
       }
-      if (Date.now() - lastChange >= quietMs) {
+      if (options.marker) {
+        const output = this.read(sessionId, { since, raw: true }).output;
+        if (new RegExp(`${options.marker}:-?\\d+`).test(output)) {
+          completion = "quiet";
+          break;
+        }
+      } else if (Date.now() - lastChange >= quietMs) {
         completion = "quiet";
         break;
       }
