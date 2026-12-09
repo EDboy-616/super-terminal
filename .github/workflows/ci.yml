@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-24.04, windows-latest, macos-latest]
         node-version: ["20", "22", "24"]
         package:
           - name: terminal-core
@@ -131,7 +131,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-24.04, windows-latest, macos-latest]
     env:
       CI_LOG_DIR: ${{ github.workspace }}/.ci-logs/verify-clean-install/${{ matrix.os }}
     steps:
@@ -193,7 +193,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-24.04, windows-latest]
     env:
       CI_LOG_DIR: ${{ github.workspace }}/.ci-logs/adapter-e2e/${{ matrix.os }}
     steps:
@@ -239,7 +239,7 @@ jobs:
 
   browser-e2e:
     name: Browser E2E
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
       run:

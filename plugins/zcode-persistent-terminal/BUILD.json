@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "plugin": "zcode-persistent-terminal",
   "version": "0.5.0-beta.1",
-  "builtAt": "2026-12-09T03:56:22.000Z",
-  "sourceDateEpoch": 1796788582,
-  "gitCommit": "d24cacb3e677d595fd7ffe532c04a100d4db3fbb",
+  "builtAt": "2026-12-09T15:32:02.000Z",
+  "sourceDateEpoch": 1796830322,
+  "gitCommit": "f377dca21d2c172b1a808158de24e0682df89d24",
   "node": "v24.22.3",
   "platform": "win32",
   "arch": "x64",
@@ -70,7 +70,7 @@
     "runtime/node_modules/node-pty/prebuilds/win32-x64/winpty.dll": "e1cb26d868c954ba26817bedf3e4a5744e4ca2030adf51a7156e5ff2fadb881b",
     "runtime/node_modules/node-pty/typings/node-pty.d.ts": "4bb071c41f8f9aaa3e1691c8c84873fa38a3067161ac0d22f085577a9e483be0",
     "runtime/package.json": "0bfe03e7e824875b3ce17624bdd93585b100a266c4491f0f59128475b7ff71f5",
-    "runtime/server.mjs": "3dd40e24d328bcb6088839c708bec1ff9254514b222209f732646d0790b4f3a4",
+    "runtime/server.mjs": "dfbcc16028c87286c5f0db0e997527df06f6c114feeba1cfe25b2f0f77521da4",
     "ui/panel.html": "c12f669cd52cadf615203b94b95c3defd804eabbd46fc04379e3529128ccfe18"
   }
 }

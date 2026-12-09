@@ -1,7 +1,7 @@
 import nodePty from "node-pty";
-import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { execFileSync, spawn } from "node:child_process";
+import { accessSync, constants, existsSync } from "node:fs";
+import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
 export class TerminalError extends Error {
@@ -176,29 +176,43 @@ function shellName(shell: string): string {
   return shell.split(/[\\/]/).pop()?.toLowerCase() || "";
 }
 
+function isExecutable(path: string): boolean {
+  try {
+    accessSync(path, process.platform === "win32" ? constants.F_OK : constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Windows spawns the shell through `CreateProcess`, which never expands a bare
  * command name into an executable: `pwsh` fails with "File not found" while
- * `pwsh.exe` resolves. Node-pty only searches `PATH` for the exact file name,
- * so resolve the command to a concrete executable before spawning it.
+ * `pwsh.exe` resolves. Resolve bare commands to a concrete executable before
+ * spawning, and reject missing shells consistently on every platform.
  */
-function resolveShellExecutable(shell: string): string {
-  if (process.platform !== "win32") return shell;
+function findShellExecutable(shell: string): string | null {
   const command = shell.trim();
-  if (!command) return shell;
+  if (!command) return null;
   if (command.includes("\\") || command.includes("/")) {
     const absolute = isAbsolute(command) ? command : resolve(process.cwd(), command);
-    return existsSync(absolute) ? absolute : shell;
+    return isExecutable(absolute) ? absolute : null;
   }
-  const extensions = (process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean);
+  const extensions = process.platform === "win32"
+    ? (process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean)
+    : [];
   const names = [command, ...extensions.map((extension) => `${command}${extension.toLowerCase()}`)];
-  for (const directory of (process.env.PATH ?? "").split(";").filter(Boolean)) {
+  for (const directory of (process.env.PATH ?? "").split(delimiter).filter(Boolean)) {
     for (const name of names) {
       const candidate = join(directory, name);
-      if (existsSync(candidate)) return candidate;
+      if (isExecutable(candidate)) return candidate;
     }
   }
-  return shell;
+  return null;
+}
+
+function resolveShellExecutable(shell: string): string {
+  return findShellExecutable(shell) || shell;
 }
 
 function validateShell(shell: string): void {
@@ -287,22 +301,120 @@ function extractExitCode(
 
 function signalProcessTree(pid: number, signal: NodeJS.Signals): boolean {
   if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
+  let signaled = false;
   try {
     process.kill(-pid, signal);
+    signaled = true;
+  } catch {
+    // The shell may not be a process-group leader on every Unix platform.
+  }
+  try {
+    process.kill(pid, signal);
     return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
-    try {
-      process.kill(pid, signal);
-      return true;
-    } catch {
-      return false;
-    }
+  } catch {
+    return signaled;
   }
 }
 
-function killWindowsTree(pid: number): Promise<void> {
+function listUnixDescendants(pid: number): number[] {
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return [];
+  try {
+    const output = execFileSync("ps", ["-A", "-o", "pid=,ppid="], {
+      encoding: "utf8",
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    const children = new Map<number, number[]>();
+    for (const line of output.split(/\r?\n/)) {
+      const match = /^\s*(\d+)\s+(\d+)\s*$/.exec(line);
+      if (!match) continue;
+      const childPid = Number(match[1]);
+      const parentPid = Number(match[2]);
+      const siblings = children.get(parentPid) || [];
+      siblings.push(childPid);
+      children.set(parentPid, siblings);
+    }
+    const descendants: number[] = [];
+    const queue = [pid];
+    while (queue.length) {
+      const parent = queue.shift()!;
+      for (const child of children.get(parent) || []) {
+        descendants.push(child);
+        queue.push(child);
+      }
+    }
+    return descendants;
+  } catch {
+    return [];
+  }
+}
+
+function signalUnixTree(pid: number, signal: NodeJS.Signals, descendants: number[]): void {
+  for (const child of [...descendants].reverse()) {
+    try {
+      process.kill(child, signal);
+    } catch {
+      // The child may already have exited.
+    }
+  }
+  signalProcessTree(pid, signal);
+}
+
+function listWindowsDescendants(pid: number): number[] {
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return [];
+  const pwsh = findShellExecutable("pwsh");
+  if (!pwsh) return [];
+  try {
+    const output = execFileSync(
+      pwsh,
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "Get-Process | ForEach-Object { try { $p = $_; if ($p.Parent) { [pscustomobject]@{ ProcessId = $p.Id; ParentProcessId = $p.Parent.Id } } } catch {} } | ConvertTo-Json -Compress",
+      ],
+      {
+        encoding: "utf8",
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 5_000,
+      },
+    ).trim();
+    if (!output) return [];
+    const parsed = JSON.parse(output);
+    const rows: Array<{ ProcessId: number; ParentProcessId: number }> = Array.isArray(parsed) ? parsed : [parsed];
+    const children = new Map<number, number[]>();
+    for (const row of rows) {
+      const childPid = Number(row.ProcessId);
+      const parentPid = Number(row.ParentProcessId);
+      const siblings = children.get(parentPid) || [];
+      siblings.push(childPid);
+      children.set(parentPid, siblings);
+    }
+    const descendants: number[] = [];
+    const queue = [pid];
+    while (queue.length) {
+      const parent = queue.shift()!;
+      for (const child of children.get(parent) || []) {
+        descendants.push(child);
+        queue.push(child);
+      }
+    }
+    return descendants;
+  } catch {
+    return [];
+  }
+}
+
+function killWindowsTree(pid: number, descendants: number[] = []): Promise<void> {
   if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return Promise.resolve();
+  for (const child of [...descendants].reverse()) {
+    try {
+      process.kill(child);
+    } catch {
+      // The child may already have exited.
+    }
+  }
   return new Promise((resolve) => {
     const child = spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
       windowsHide: true,
@@ -386,6 +498,9 @@ export class TerminalStore {
 
     const id = `term_${crypto.randomUUID()}`;
     const now = new Date().toISOString();
+    if (!findShellExecutable(this.options.shell)) {
+      throw new TerminalError("spawn_failed", `Could not resolve shell executable: ${this.options.shell}`);
+    }
     let pty: import("node-pty").IPty;
     try {
       pty = nodePty.spawn(this.options.shell, this.options.args, {
@@ -697,23 +812,26 @@ export class TerminalStore {
   private async closeNow(session: InternalSession): Promise<void> {
     session.markReady();
     if (session.status === "running") {
+      const descendants = process.platform === "win32"
+        ? listWindowsDescendants(session.pty.pid)
+        : listUnixDescendants(session.pty.pid);
       if (process.platform === "win32") {
-        await killWindowsTree(session.pty.pid);
-        try {
-          session.pty.kill();
-        } catch {
-          // The process may already have exited between the status check and kill.
-        }
+        await killWindowsTree(session.pty.pid, descendants);
       } else {
-        signalProcessTree(session.pty.pid, "SIGTERM");
+        signalUnixTree(session.pty.pid, "SIGTERM", descendants);
+      }
+      try {
+        session.pty.kill();
+      } catch {
+        // The process may already have exited between the status check and kill.
       }
       const exited = await Promise.race([
         session.exited.then(() => true),
         delay(CLOSE_GRACE_MS).then(() => false),
       ]);
       if (!exited) {
-        if (process.platform === "win32") await killWindowsTree(session.pty.pid);
-        else signalProcessTree(session.pty.pid, "SIGKILL");
+        if (process.platform === "win32") await killWindowsTree(session.pty.pid, descendants);
+        else signalUnixTree(session.pty.pid, "SIGKILL", descendants);
         try {
           session.pty.kill();
         } catch {

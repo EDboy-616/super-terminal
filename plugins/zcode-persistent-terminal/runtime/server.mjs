@@ -1611,8 +1611,8 @@ function emoji() {
 }
 var ipv4 = /^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])$/;
 var ipv6 = /^(([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,7}:|([0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,5}(:[0-9a-fA-F]{1,4}){1,2}|([0-9a-fA-F]{1,4}:){1,4}(:[0-9a-fA-F]{1,4}){1,3}|([0-9a-fA-F]{1,4}:){1,3}(:[0-9a-fA-F]{1,4}){1,4}|([0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:((:[0-9a-fA-F]{1,4}){1,6})|:((:[0-9a-fA-F]{1,4}){1,7}|:))$/;
-var mac = (delimiter) => {
-  const escapedDelim = escapeRegex(delimiter ?? ":");
+var mac = (delimiter2) => {
+  const escapedDelim = escapeRegex(delimiter2 ?? ":");
   return new RegExp(`^(?:[0-9A-F]{2}${escapedDelim}){5}[0-9A-F]{2}$|^(?:[0-9a-f]{2}${escapedDelim}){5}[0-9a-f]{2}$`);
 };
 var cidrv4 = /^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\/([0-9]|[1-2][0-9]|3[0-2])$/;
@@ -19320,9 +19320,9 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
       const rhs = this.rhs === void 0 ? "" : ` = ${this.rhs}`;
       return `${varKind} ${this.name}${rhs};` + _n;
     }
-    optimizeNames(names, constants) {
+    optimizeNames(names, constants2) {
       if (!names[this.name.str]) return;
-      if (this.rhs) this.rhs = optimizeExpr(this.rhs, names, constants);
+      if (this.rhs) this.rhs = optimizeExpr(this.rhs, names, constants2);
       return this;
     }
     get names() {
@@ -19339,9 +19339,9 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
     render({ _n }) {
       return `${this.lhs} = ${this.rhs};` + _n;
     }
-    optimizeNames(names, constants) {
+    optimizeNames(names, constants2) {
       if (this.lhs instanceof code_1.Name && !names[this.lhs.str] && !this.sideEffects) return;
-      this.rhs = optimizeExpr(this.rhs, names, constants);
+      this.rhs = optimizeExpr(this.rhs, names, constants2);
       return this;
     }
     get names() {
@@ -19400,8 +19400,8 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
     optimizeNodes() {
       return `${this.code}` ? this : void 0;
     }
-    optimizeNames(names, constants) {
-      this.code = optimizeExpr(this.code, names, constants);
+    optimizeNames(names, constants2) {
+      this.code = optimizeExpr(this.code, names, constants2);
       return this;
     }
     get names() {
@@ -19427,12 +19427,12 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
       }
       return nodes.length > 0 ? this : void 0;
     }
-    optimizeNames(names, constants) {
+    optimizeNames(names, constants2) {
       const { nodes } = this;
       let i = nodes.length;
       while (i--) {
         const n = nodes[i];
-        if (n.optimizeNames(names, constants)) continue;
+        if (n.optimizeNames(names, constants2)) continue;
         subtractNames(names, n.names);
         nodes.splice(i, 1);
       }
@@ -19479,11 +19479,11 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
       if (cond === false || !this.nodes.length) return void 0;
       return this;
     }
-    optimizeNames(names, constants) {
+    optimizeNames(names, constants2) {
       var _a2;
-      this.else = (_a2 = this.else) === null || _a2 === void 0 ? void 0 : _a2.optimizeNames(names, constants);
-      if (!(super.optimizeNames(names, constants) || this.else)) return;
-      this.condition = optimizeExpr(this.condition, names, constants);
+      this.else = (_a2 = this.else) === null || _a2 === void 0 ? void 0 : _a2.optimizeNames(names, constants2);
+      if (!(super.optimizeNames(names, constants2) || this.else)) return;
+      this.condition = optimizeExpr(this.condition, names, constants2);
       return this;
     }
     get names() {
@@ -19505,9 +19505,9 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
     render(opts) {
       return `for(${this.iteration})` + super.render(opts);
     }
-    optimizeNames(names, constants) {
-      if (!super.optimizeNames(names, constants)) return;
-      this.iteration = optimizeExpr(this.iteration, names, constants);
+    optimizeNames(names, constants2) {
+      if (!super.optimizeNames(names, constants2)) return;
+      this.iteration = optimizeExpr(this.iteration, names, constants2);
       return this;
     }
     get names() {
@@ -19542,9 +19542,9 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
     render(opts) {
       return `for(${this.varKind} ${this.name} ${this.loop} ${this.iterable})` + super.render(opts);
     }
-    optimizeNames(names, constants) {
-      if (!super.optimizeNames(names, constants)) return;
-      this.iterable = optimizeExpr(this.iterable, names, constants);
+    optimizeNames(names, constants2) {
+      if (!super.optimizeNames(names, constants2)) return;
+      this.iterable = optimizeExpr(this.iterable, names, constants2);
       return this;
     }
     get names() {
@@ -19583,11 +19583,11 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
       (_b = this.finally) === null || _b === void 0 || _b.optimizeNodes();
       return this;
     }
-    optimizeNames(names, constants) {
+    optimizeNames(names, constants2) {
       var _a2, _b;
-      super.optimizeNames(names, constants);
-      (_a2 = this.catch) === null || _a2 === void 0 || _a2.optimizeNames(names, constants);
-      (_b = this.finally) === null || _b === void 0 || _b.optimizeNames(names, constants);
+      super.optimizeNames(names, constants2);
+      (_a2 = this.catch) === null || _a2 === void 0 || _a2.optimizeNames(names, constants2);
+      (_b = this.finally) === null || _b === void 0 || _b.optimizeNames(names, constants2);
       return this;
     }
     get names() {
@@ -19836,7 +19836,7 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
   function addExprNames(names, from) {
     return from instanceof code_1._CodeOrName ? addNames(names, from.names) : names;
   }
-  function optimizeExpr(expr, names, constants) {
+  function optimizeExpr(expr, names, constants2) {
     if (expr instanceof code_1.Name) return replaceName(expr);
     if (!canOptimize(expr)) return expr;
     return new code_1._Code(expr._items.reduce((items, c) => {
@@ -19846,13 +19846,13 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
       return items;
     }, []));
     function replaceName(n) {
-      const c = constants[n.str];
+      const c = constants2[n.str];
       if (c === void 0 || names[n.str] !== 1) return n;
       delete names[n.str];
       return c;
     }
     function canOptimize(e) {
-      return e instanceof code_1._Code && e._items.some((c) => c instanceof code_1.Name && names[c.str] === 1 && constants[c.str] !== void 0);
+      return e instanceof code_1._Code && e._items.some((c) => c instanceof code_1.Name && names[c.str] === 1 && constants2[c.str] !== void 0);
     }
   }
   function subtractNames(names, from) {
@@ -28071,9 +28071,9 @@ var StdioServerTransport = class {
 
 // src/terminal-store.ts
 import nodePty from "node-pty";
-import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { execFileSync, spawn } from "node:child_process";
+import { accessSync, constants, existsSync } from "node:fs";
+import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 var TerminalError = class extends Error {
   code;
@@ -28147,23 +28147,33 @@ function defaultShell() {
 function shellName(shell) {
   return shell.split(/[\\/]/).pop()?.toLowerCase() || "";
 }
-function resolveShellExecutable(shell) {
-  if (process.platform !== "win32") return shell;
+function isExecutable(path) {
+  try {
+    accessSync(path, process.platform === "win32" ? constants.F_OK : constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function findShellExecutable(shell) {
   const command = shell.trim();
-  if (!command) return shell;
+  if (!command) return null;
   if (command.includes("\\") || command.includes("/")) {
     const absolute = isAbsolute(command) ? command : resolve(process.cwd(), command);
-    return existsSync(absolute) ? absolute : shell;
+    return isExecutable(absolute) ? absolute : null;
   }
-  const extensions = (process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean);
+  const extensions = process.platform === "win32" ? (process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean) : [];
   const names = [command, ...extensions.map((extension) => `${command}${extension.toLowerCase()}`)];
-  for (const directory of (process.env.PATH ?? "").split(";").filter(Boolean)) {
+  for (const directory of (process.env.PATH ?? "").split(delimiter).filter(Boolean)) {
     for (const name of names) {
       const candidate = join(directory, name);
-      if (existsSync(candidate)) return candidate;
+      if (isExecutable(candidate)) return candidate;
     }
   }
-  return shell;
+  return null;
+}
+function resolveShellExecutable(shell) {
+  return findShellExecutable(shell) || shell;
 }
 function validateShell(shell) {
   if (process.platform === "win32" && (shellName(shell) === "powershell" || shellName(shell) === "powershell.exe")) {
@@ -28235,21 +28245,113 @@ function extractExitCode(output, marker, echoedCommand) {
 }
 function signalProcessTree(pid, signal) {
   if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
+  let signaled = false;
   try {
     process.kill(-pid, signal);
+    signaled = true;
+  } catch {
+  }
+  try {
+    process.kill(pid, signal);
     return true;
-  } catch (error46) {
-    if (error46.code === "ESRCH") return false;
-    try {
-      process.kill(pid, signal);
-      return true;
-    } catch {
-      return false;
-    }
+  } catch {
+    return signaled;
   }
 }
-function killWindowsTree(pid) {
+function listUnixDescendants(pid) {
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return [];
+  try {
+    const output = execFileSync("ps", ["-A", "-o", "pid=,ppid="], {
+      encoding: "utf8",
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "ignore"]
+    });
+    const children = /* @__PURE__ */ new Map();
+    for (const line of output.split(/\r?\n/)) {
+      const match = /^\s*(\d+)\s+(\d+)\s*$/.exec(line);
+      if (!match) continue;
+      const childPid = Number(match[1]);
+      const parentPid = Number(match[2]);
+      const siblings = children.get(parentPid) || [];
+      siblings.push(childPid);
+      children.set(parentPid, siblings);
+    }
+    const descendants = [];
+    const queue = [pid];
+    while (queue.length) {
+      const parent = queue.shift();
+      for (const child of children.get(parent) || []) {
+        descendants.push(child);
+        queue.push(child);
+      }
+    }
+    return descendants;
+  } catch {
+    return [];
+  }
+}
+function signalUnixTree(pid, signal, descendants) {
+  for (const child of [...descendants].reverse()) {
+    try {
+      process.kill(child, signal);
+    } catch {
+    }
+  }
+  signalProcessTree(pid, signal);
+}
+function listWindowsDescendants(pid) {
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return [];
+  const pwsh = findShellExecutable("pwsh");
+  if (!pwsh) return [];
+  try {
+    const output = execFileSync(
+      pwsh,
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "Get-Process | ForEach-Object { try { $p = $_; if ($p.Parent) { [pscustomobject]@{ ProcessId = $p.Id; ParentProcessId = $p.Parent.Id } } } catch {} } | ConvertTo-Json -Compress"
+      ],
+      {
+        encoding: "utf8",
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 5e3
+      }
+    ).trim();
+    if (!output) return [];
+    const parsed = JSON.parse(output);
+    const rows = Array.isArray(parsed) ? parsed : [parsed];
+    const children = /* @__PURE__ */ new Map();
+    for (const row of rows) {
+      const childPid = Number(row.ProcessId);
+      const parentPid = Number(row.ParentProcessId);
+      const siblings = children.get(parentPid) || [];
+      siblings.push(childPid);
+      children.set(parentPid, siblings);
+    }
+    const descendants = [];
+    const queue = [pid];
+    while (queue.length) {
+      const parent = queue.shift();
+      for (const child of children.get(parent) || []) {
+        descendants.push(child);
+        queue.push(child);
+      }
+    }
+    return descendants;
+  } catch {
+    return [];
+  }
+}
+function killWindowsTree(pid, descendants = []) {
   if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return Promise.resolve();
+  for (const child of [...descendants].reverse()) {
+    try {
+      process.kill(child);
+    } catch {
+    }
+  }
   return new Promise((resolve2) => {
     const child = spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
       windowsHide: true,
@@ -28324,6 +28426,9 @@ var TerminalStore = class {
     }
     const id = `term_${crypto.randomUUID()}`;
     const now = (/* @__PURE__ */ new Date()).toISOString();
+    if (!findShellExecutable(this.options.shell)) {
+      throw new TerminalError("spawn_failed", `Could not resolve shell executable: ${this.options.shell}`);
+    }
     let pty;
     try {
       pty = nodePty.spawn(this.options.shell, this.options.args, {
@@ -28601,22 +28706,23 @@ var TerminalStore = class {
   async closeNow(session) {
     session.markReady();
     if (session.status === "running") {
+      const descendants = process.platform === "win32" ? listWindowsDescendants(session.pty.pid) : listUnixDescendants(session.pty.pid);
       if (process.platform === "win32") {
-        await killWindowsTree(session.pty.pid);
-        try {
-          session.pty.kill();
-        } catch {
-        }
+        await killWindowsTree(session.pty.pid, descendants);
       } else {
-        signalProcessTree(session.pty.pid, "SIGTERM");
+        signalUnixTree(session.pty.pid, "SIGTERM", descendants);
+      }
+      try {
+        session.pty.kill();
+      } catch {
       }
       const exited = await Promise.race([
         session.exited.then(() => true),
         delay(CLOSE_GRACE_MS).then(() => false)
       ]);
       if (!exited) {
-        if (process.platform === "win32") await killWindowsTree(session.pty.pid);
-        else signalProcessTree(session.pty.pid, "SIGKILL");
+        if (process.platform === "win32") await killWindowsTree(session.pty.pid, descendants);
+        else signalUnixTree(session.pty.pid, "SIGKILL", descendants);
         try {
           session.pty.kill();
         } catch {

@@ -15,7 +15,7 @@ concurrency:
 jobs:
   prepare:
     name: Validate release source
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       tag: ${{ steps.validate.outputs.tag }}
       version: ${{ steps.validate.outputs.version }}
@@ -57,7 +57,7 @@ jobs:
             os: macos-15
             arch: arm64
           - platform: linux
-            os: ubuntu-latest
+            os: ubuntu-24.04
             arch: x64
     env:
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
@@ -114,7 +114,7 @@ jobs:
   publish:
     name: Publish GitHub Release
     needs: [prepare, build]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:

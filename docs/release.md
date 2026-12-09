@@ -17,7 +17,7 @@
 | --- | --- | --- | --- | --- | --- |
 | Windows | `windows-latest` | x64 | ConPTY | PowerShell 7 | 22 |
 | macOS | `macos-15` | arm64 | POSIX PTY | 系统 Shell | 22 |
-| Linux | `ubuntu-latest` | x64 | POSIX PTY | 系统 Shell | 22 |
+| Linux | `ubuntu-24.04` | x64 | POSIX PTY | 系统 Shell | 22 |
 
 每个平台执行：
 
