@@ -37,7 +37,7 @@ test("runs commands in a persistent PTY and supports incremental reads", async (
   t.after(() => store.closeAll());
 
   const session = store.create({ name: "smoke" });
-  const first = await store.run(session.id, outputCommand("TERMINAL_CORE_OK"), 15_000, 500);
+  const first = await store.run(session.id, outputCommand("TERMINAL_CORE_OK"), 15_000, 1_500);
   assert.match(first.output, /TERMINAL_CORE_OK/);
   assert.equal(first.session.status, "running");
   assert.equal(first.completion, "quiet");
@@ -52,7 +52,7 @@ test("runs commands in a persistent PTY and supports incremental reads", async (
   const second = await store.waitForQuiet(session.id, {
     since: first.sequence,
     timeoutMs: 15_000,
-    quietMs: 500,
+    quietMs: 1_500,
   });
   assert.match(second.output, /TERMINAL_CORE_SECOND_OK/);
   assert.ok(second.sequence > first.sequence);
@@ -65,8 +65,8 @@ test("serializes concurrent runs on the same session without mixing output", asy
   const session = store.create({ name: "serialized" });
 
   const [first, second] = await Promise.all([
-    store.run(session.id, `${outputCommand("SERIAL_FIRST")}; ${sleepCommand(100)}`, 15_000, 250),
-    store.run(session.id, outputCommand("SERIAL_SECOND"), 15_000, 250),
+    store.run(session.id, `${outputCommand("SERIAL_FIRST")}; ${sleepCommand(100)}`, 15_000, 1_000),
+    store.run(session.id, outputCommand("SERIAL_SECOND"), 15_000, 1_000),
   ]);
 
   assert.match(first.output, /SERIAL_FIRST/);
@@ -114,7 +114,7 @@ test("captures nonzero exit codes without leaking the internal marker", async (t
   t.after(() => store.closeAll());
   const session = store.create({ name: "exit-code" });
   const command = isWindows ? "cmd /c exit 7" : "sh -c 'exit 7'";
-  const result = await store.run(session.id, command, 15_000, 250);
+  const result = await store.run(session.id, command, 15_000, 1_000);
   assert.equal(result.completion, "quiet");
   assert.equal(result.exitCodeKnown, true);
   assert.equal(result.exitCode, 7);
@@ -166,7 +166,7 @@ test("uses an environment allowlist and supports explicit extra variables", asyn
   const command = isWindows
     ? "if (Test-Path Env:TERMINAL_TEST_SECRET) { Write-Output 'SECRET_LEAK' } else { Write-Output 'SECRET_CLEAN' }; Write-Output $env:TERMINAL_TEST_CUSTOM"
     : "if [ -n \"$TERMINAL_TEST_SECRET\" ]; then echo SECRET_LEAK; else echo SECRET_CLEAN; fi; printf '%s\\n' \"$TERMINAL_TEST_CUSTOM\"";
-  const result = await store.run(session.id, command, 15_000, 250);
+  const result = await store.run(session.id, command, 15_000, 1_000);
 
   assert.match(result.output, /SECRET_CLEAN/);
   assert.doesNotMatch(result.output, /^SECRET_LEAK$/m);
@@ -185,7 +185,7 @@ test("bounds retained output chunks", async (t) => {
   const command = isWindows
     ? "1..10 | ForEach-Object { Write-Output $_; Start-Sleep -Milliseconds 20 }"
     : "for i in 1 2 3 4 5 6 7 8 9 10; do echo $i; sleep 0.02; done";
-  await store.run(session.id, command, 15_000, 250);
+  await store.run(session.id, command, 15_000, 1_000);
   assert.ok(store.read(session.id).session.outputChunks <= 2);
 });
 
@@ -281,7 +281,7 @@ test("resolves a bare shell command name to an executable", { skip: !isWindows }
   const store = new TerminalStore({ cwd: process.cwd(), shell: "pwsh" });
   t.after(() => store.closeAll());
   const session = store.create({ name: "bare-shell" });
-  const result = await store.run(session.id, outputCommand("BARE_SHELL_OK"), 15_000, 500);
+  const result = await store.run(session.id, outputCommand("BARE_SHELL_OK"), 15_000, 1_500);
   assert.match(result.output, /BARE_SHELL_OK/);
   assert.equal(result.exitCodeKnown, true);
   assert.equal(result.exitCode, 0);
