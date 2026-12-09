@@ -13,16 +13,19 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: pwsh
+
 jobs:
   package:
-    name: ${{ matrix.package.name }} / ${{ matrix.os }} / Node ${{ matrix.node-version }}
-    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.package.name }} / windows-latest / Node ${{ matrix.node-version }}
+    runs-on: windows-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       max-parallel: 5
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-26-intel]
         node-version: ["20", "22", "24"]
         package:
           - name: terminal-core
@@ -48,7 +51,6 @@ jobs:
           cache-dependency-path: ${{ matrix.package.path }}/package-lock.json
 
       - name: Assert PowerShell 7 on Windows
-        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -57,18 +59,7 @@ jobs:
           }
           $PSVersionTable.PSVersion.ToString()
 
-      - name: Install dependencies (Unix)
-        if: runner.os != 'Windows'
-        shell: bash
-        working-directory: ${{ matrix.package.path }}
-        run: |
-          set -euo pipefail
-          mkdir -p "$CI_LOG_DIR"
-          npm ci 2>&1 | tee "$CI_LOG_DIR/npm-ci.log"
-
-      - name: Install dependencies (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
+      - name: Install dependencies
         working-directory: ${{ matrix.package.path }}
         run: |
           $ErrorActionPreference = 'Stop'
@@ -76,22 +67,7 @@ jobs:
           npm ci 2>&1 | Tee-Object -FilePath (Join-Path $env:CI_LOG_DIR 'npm-ci.log')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Typecheck, test, build, and smoke test (Unix)
-        if: runner.os != 'Windows'
-        shell: bash
-        working-directory: ${{ matrix.package.path }}
-        run: |
-          set -euo pipefail
-          mkdir -p "$CI_LOG_DIR"
-          npm run typecheck 2>&1 | tee "$CI_LOG_DIR/typecheck.log"
-          npm test 2>&1 | tee "$CI_LOG_DIR/test.log"
-          npm run build 2>&1 | tee "$CI_LOG_DIR/build.log"
-          touch "$CI_LOG_DIR/build-complete"
-          npm run test:smoke 2>&1 | tee "$CI_LOG_DIR/test-smoke.log"
-
-      - name: Typecheck, test, build, and smoke test (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
+      - name: Typecheck, test, build, and smoke test
         working-directory: ${{ matrix.package.path }}
         run: |
           $ErrorActionPreference = 'Stop'
@@ -102,6 +78,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run build 2>&1 | Tee-Object -FilePath (Join-Path $env:CI_LOG_DIR 'build.log')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node ../../scripts/release/verify-windows-runtime.mjs --package $env:PACKAGE_SLUG 2>&1 | Tee-Object -FilePath (Join-Path $env:CI_LOG_DIR 'windows-runtime.log')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           New-Item -ItemType File -Force -Path (Join-Path $env:CI_LOG_DIR 'build-complete') | Out-Null
           npm run test:smoke 2>&1 | Tee-Object -FilePath (Join-Path $env:CI_LOG_DIR 'test-smoke.log')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -111,7 +89,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: logs-${{ matrix.package.slug }}-${{ matrix.os }}-node${{ matrix.node-version }}-${{ github.run_attempt }}
+          name: logs-${{ matrix.package.slug }}-windows-latest-node${{ matrix.node-version }}-${{ github.run_attempt }}
           path: .ci-logs/${{ matrix.package.slug }}/
           if-no-files-found: ignore
           retention-days: 7
@@ -121,23 +99,19 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: build-${{ matrix.package.slug }}-${{ matrix.os }}-node${{ matrix.node-version }}-${{ github.run_attempt }}
+          name: build-${{ matrix.package.slug }}-windows-latest-node${{ matrix.node-version }}-${{ github.run_attempt }}
           path: ${{ matrix.package.artifact-path }}/
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
 
   verify-clean-install:
-    name: Verify clean install / ${{ matrix.os }} / Node 22
+    name: Verify clean install / windows-latest / Node 22
     needs: package
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-latest, macos-26-intel]
     env:
-      CI_LOG_DIR: ${{ github.workspace }}/.ci-logs/verify-clean-install/${{ matrix.os }}
+      CI_LOG_DIR: ${{ github.workspace }}/.ci-logs/verify-clean-install
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -147,34 +121,21 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Check release version metadata (Unix)
-        if: runner.os != 'Windows'
-        shell: bash
+      - name: Verify core/plugin Windows parity
         run: |
-          set -euo pipefail
-          mkdir -p "$CI_LOG_DIR"
-          node scripts/release/set-version.mjs --check 2>&1 | tee "$CI_LOG_DIR/release-version-check.log"
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path $env:CI_LOG_DIR | Out-Null
+          node scripts/release/verify-windows-runtime.mjs --parity-only 2>&1 | Tee-Object -FilePath (Join-Path $env:CI_LOG_DIR 'windows-parity.log')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Check release version metadata (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
+      - name: Check release version metadata
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path $env:CI_LOG_DIR | Out-Null
           node scripts/release/set-version.mjs --check 2>&1 | Tee-Object -FilePath (Join-Path $env:CI_LOG_DIR 'release-version-check.log')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Verify clean installs (Unix)
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$CI_LOG_DIR"
-          node scripts/verify-clean-install.mjs 2>&1 | tee "$CI_LOG_DIR/verify-clean-install.log"
-
-      - name: Verify clean installs (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
+      - name: Verify clean installs
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path $env:CI_LOG_DIR | Out-Null
@@ -186,21 +147,17 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: logs-verify-clean-install-${{ matrix.os }}-${{ github.run_attempt }}
-          path: .ci-logs/verify-clean-install/${{ matrix.os }}/
+          name: logs-verify-clean-install-windows-latest-${{ github.run_attempt }}
+          path: .ci-logs/verify-clean-install/
           if-no-files-found: ignore
           retention-days: 7
 
   adapter-e2e:
-    name: Adapter E2E / ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+    name: Adapter E2E / windows-latest
+    runs-on: windows-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-latest]
     env:
-      CI_LOG_DIR: ${{ github.workspace }}/.ci-logs/adapter-e2e/${{ matrix.os }}
+      CI_LOG_DIR: ${{ github.workspace }}/.ci-logs/adapter-e2e
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -210,19 +167,7 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Run adapter E2E (Unix)
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$CI_LOG_DIR"
-          node adapters/qoder/test/e2e.mjs 2>&1 | tee "$CI_LOG_DIR/qoder.log"
-          node adapters/claude-code/test/e2e.mjs 2>&1 | tee "$CI_LOG_DIR/claude-code.log"
-          node adapters/deep-harness/test/e2e.mjs 2>&1 | tee "$CI_LOG_DIR/deep-harness.log"
-
-      - name: Run adapter E2E (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
+      - name: Run adapter E2E
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path $env:CI_LOG_DIR | Out-Null
@@ -238,18 +183,15 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: logs-adapter-e2e-${{ matrix.os }}-${{ github.run_attempt }}
-          path: .ci-logs/adapter-e2e/${{ matrix.os }}/
+          name: logs-adapter-e2e-windows-latest-${{ github.run_attempt }}
+          path: .ci-logs/adapter-e2e/
           if-no-files-found: ignore
           retention-days: 7
 
   browser-e2e:
     name: Browser E2E
-    runs-on: ubuntu-24.04
+    runs-on: windows-latest
     timeout-minutes: 30
-    defaults:
-      run:
-        shell: bash
     env:
       CI_LOG_DIR: ${{ github.workspace }}/.ci-logs/browser-e2e
     steps:
@@ -266,32 +208,31 @@ jobs:
       - name: Install E2E dependencies
         working-directory: plugin-src/zcode-persistent-terminal/e2e
         run: |
-          set -euo pipefail
-          mkdir -p "$CI_LOG_DIR"
-          npm ci 2>&1 | tee "$CI_LOG_DIR/npm-ci.log"
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path $env:CI_LOG_DIR | Out-Null
+          npm ci 2>&1 | Tee-Object -FilePath (Join-Path $env:CI_LOG_DIR 'npm-ci.log')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Install Playwright Chromium
         working-directory: plugin-src/zcode-persistent-terminal/e2e
         run: |
-          set -euo pipefail
-          if [ -x node_modules/.bin/playwright ]; then
-            npx --no-install playwright install --with-deps chromium 2>&1 | tee "$CI_LOG_DIR/playwright-install.log"
-          else
-            printf '%s\n' 'Playwright CLI not found; skipping explicit browser install.' | tee "$CI_LOG_DIR/playwright-install.log"
-          fi
+          $ErrorActionPreference = 'Stop'
+          npx --no-install playwright install chromium 2>&1 | Tee-Object -FilePath (Join-Path $env:CI_LOG_DIR 'playwright-install.log')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run browser E2E
         working-directory: plugin-src/zcode-persistent-terminal/e2e
         run: |
-          set -euo pipefail
-          npm test 2>&1 | tee "$CI_LOG_DIR/npm-test.log"
+          $ErrorActionPreference = 'Stop'
+          npm test 2>&1 | Tee-Object -FilePath (Join-Path $env:CI_LOG_DIR 'npm-test.log')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload browser E2E logs
         if: always()
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: logs-browser-e2e-${{ github.run_attempt }}
+          name: logs-browser-e2e-windows-latest-${{ github.run_attempt }}
           path: .ci-logs/browser-e2e/
           if-no-files-found: ignore
           retention-days: 7
@@ -301,7 +242,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: browser-e2e-report-${{ github.run_attempt }}
+          name: browser-e2e-report-windows-latest-${{ github.run_attempt }}
           path: |
             plugin-src/zcode-persistent-terminal/e2e/playwright-report/
             plugin-src/zcode-persistent-terminal/e2e/test-results/

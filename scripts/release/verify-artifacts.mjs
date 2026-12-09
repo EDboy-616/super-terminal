@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -18,7 +19,7 @@ import {
 } from "./lib/release.mjs";
 import { validatePluginBuild, validateSource } from "./lib/validation.mjs";
 
-const platformIds = ["windows", "macos", "linux"];
+const platformIds = ["windows"];
 
 function run(command, args, options = {}) {
   return execFileSync(command, args, {
@@ -29,11 +30,18 @@ function run(command, args, options = {}) {
   }).trim();
 }
 
+function windowsTar() {
+  assertOk(process.platform === "win32", "Artifact verification requires Windows");
+  const systemRoot = process.env.SystemRoot || process.env.windir;
+  assertOk(systemRoot, "SystemRoot is required to locate the Windows tar executable");
+  const tar = join(systemRoot, "System32", "tar.exe");
+  assertOk(existsSync(tar), `Windows tar executable not found: ${tar}`);
+  return tar;
+}
+
 function archiveEntries(archivePath, kind) {
-  const tarArgs = process.platform === "win32" ? ["--force-local", "-tzf", archivePath] : ["-tzf", archivePath];
-  const output = kind === "terminal-core-tarball"
-    ? run("tar", tarArgs)
-    : run("unzip", ["-Z1", archivePath]);
+  const args = kind === "terminal-core-tarball" ? ["-tzf", archivePath] : ["-tf", archivePath];
+  const output = run(windowsTar(), args);
   const entries = output.split(/\r?\n/).filter(Boolean);
   assertOk(entries.length > 0, `Archive is empty: ${archivePath}`);
   const names = entries.map((entry) => {
@@ -46,12 +54,10 @@ function archiveEntries(archivePath, kind) {
 
 async function extractArchive(archivePath, destination, kind) {
   await mkdir(destination, { recursive: true });
-  if (kind === "terminal-core-tarball") {
-    const tarArgs = process.platform === "win32" ? ["--force-local", "-xzf", archivePath, "-C", destination] : ["-xzf", archivePath, "-C", destination];
-    run("tar", tarArgs);
-  } else {
-    run("unzip", ["-q", archivePath, "-d", destination]);
-  }
+  const args = kind === "terminal-core-tarball"
+    ? ["-xzf", archivePath, "-C", destination]
+    : ["-xf", archivePath, "-C", destination];
+  run(windowsTar(), args);
 }
 
 function validateMetadataShape(metadata, source, platform) {
@@ -65,9 +71,10 @@ function validateMetadataShape(metadata, source, platform) {
   assertEqual(metadata.coreVersion, source.coreVersion, `${platform} metadata coreVersion`);
   assertEqual(metadata.license, "MIT", `${platform} metadata license`);
   assertEqual(metadata.platformId, platform, `${platform} metadata platformId`);
+  assertEqual(metadata.platform, "win32", `${platform} metadata platform`);
   assertEqual(platformId(metadata.platform), platform, `${platform} metadata platform`);
   assertEqual(metadata.terminalBackend, expectedBackend(metadata.platform), `${platform} metadata terminalBackend`);
-  assertOk(["x64", "arm64"].includes(metadata.arch), `${platform} metadata has unsupported arch: ${metadata.arch}`);
+  assertEqual(metadata.arch, "x64", `${platform} metadata arch`);
   assertOk(/^v\d+\.\d+\.\d+$/.test(metadata.node), `${platform} metadata has invalid Node version: ${metadata.node}`);
   assertOk(isFullCommitSha(metadata.gitCommit), `${platform} metadata gitCommit must be a full SHA`);
   assertOk(Array.isArray(metadata.artifacts) && metadata.artifacts.length === 2, `${platform} metadata must list two artifacts`);
@@ -137,15 +144,6 @@ async function validatePluginArchive(archivePath, artifact, metadata, source, te
     terminalBackend: metadata.terminalBackend,
     sourceDateEpoch: source.sourceDateEpoch,
   });
-  if (process.platform !== "win32") {
-    for (const helper of [
-      "runtime/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper",
-      "runtime/node_modules/node-pty/prebuilds/darwin-x64/spawn-helper",
-    ]) {
-      const mode = (await stat(join(pluginRoot, helper))).mode;
-      assertOk((mode & 0o111) !== 0, `${artifact.name}: ${helper} is not executable`);
-    }
-  }
 }
 
 async function main() {
@@ -157,7 +155,7 @@ async function main() {
   const source = await validateSource(args.tag, { requireTag: !args["allow-untagged"] });
   const directoryEntries = await readdir(assets, { withFileTypes: true });
   const buildFiles = directoryEntries
-    .filter((entry) => entry.isFile() && /^(windows|macos|linux)-build\.json$/.test(entry.name))
+    .filter((entry) => entry.isFile() && /^windows-build\.json$/.test(entry.name))
     .map((entry) => entry.name)
     .sort();
   const foundPlatforms = buildFiles.map((name) => name.slice(0, -"-build.json".length));
@@ -232,9 +230,12 @@ async function main() {
       artifacts: aggregatedArtifacts,
     };
     await writeFile(join(assets, "release-manifest.json"), formatJson(manifest), "utf8");
-    for (const buildFile of buildFiles) await rm(join(assets, buildFile), { force: true });
 
-    const checksumFiles = [...aggregatedArtifacts.map((artifact) => artifact.name), "release-manifest.json"].sort();
+    const checksumFiles = [
+      ...aggregatedArtifacts.map((artifact) => artifact.name),
+      ...buildFiles,
+      "release-manifest.json",
+    ].sort();
     const checksumLines = [];
     for (const name of checksumFiles) {
       checksumLines.push(`${sha256(await readFile(join(assets, name)))}  ${name}`);

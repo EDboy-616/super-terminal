@@ -4,7 +4,7 @@ import { validateBuild } from "./lib/validation.mjs";
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (!args.tag) {
-    throw new Error("Usage: node scripts/release/verify-build.mjs --tag vX.Y.Z [--allow-untagged] [--expected-platform windows|macos|linux] [--expected-arch x64|arm64]");
+    throw new Error("Usage: node scripts/release/verify-build.mjs --tag vX.Y.Z [--allow-untagged] [--expected-platform windows] [--expected-arch x64]");
   }
   const result = await validateBuild(args.tag, {
     requireTag: !args["allow-untagged"],

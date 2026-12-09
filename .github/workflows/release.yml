@@ -12,10 +12,14 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: pwsh
+
 jobs:
   prepare:
     name: Validate release source
-    runs-on: ubuntu-24.04
+    runs-on: windows-latest
     outputs:
       tag: ${{ steps.validate.outputs.tag }}
       version: ${{ steps.validate.outputs.version }}
@@ -33,32 +37,27 @@ jobs:
         with:
           node-version: 22
 
+      - name: Assert PowerShell 7 on Windows
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($PSVersionTable.PSEdition -ne 'Core' -or $PSVersionTable.PSVersion.Major -ne 7) {
+            throw "Expected PowerShell 7 (pwsh), got $($PSVersionTable.PSVersion)."
+          }
+          $PSVersionTable.PSVersion.ToString()
+
       - name: Validate versions, manifests, commit, and license
         id: validate
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          node scripts/release/verify-source.mjs \
-            --tag "$RELEASE_TAG" \
-            --github-output "$GITHUB_OUTPUT"
+          $ErrorActionPreference = 'Stop'
+          node scripts/release/verify-source.mjs --tag $env:RELEASE_TAG --github-output $env:GITHUB_OUTPUT
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   build:
-    name: Build and verify ${{ matrix.platform }}
+    name: Build and verify windows/x64
     needs: prepare
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: windows
-            os: windows-latest
-            arch: x64
-          - platform: macos
-            os: macos-15
-            arch: arm64
-          - platform: linux
-            os: ubuntu-24.04
-            arch: x64
+    runs-on: windows-latest
     env:
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
       SOURCE_DATE_EPOCH: ${{ needs.prepare.outputs.source_date_epoch }}
@@ -77,36 +76,56 @@ jobs:
             packages/terminal-core/package-lock.json
             plugin-src/zcode-persistent-terminal/package-lock.json
 
+      - name: Assert PowerShell 7 on Windows
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($PSVersionTable.PSEdition -ne 'Core' -or $PSVersionTable.PSVersion.Major -ne 7) {
+            throw "Expected PowerShell 7 (pwsh), got $($PSVersionTable.PSVersion)."
+          }
+          $PSVersionTable.PSVersion.ToString()
+
       - name: Install locked dependencies
         run: |
+          $ErrorActionPreference = 'Stop'
           npm --prefix packages/terminal-core ci --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm --prefix plugin-src/zcode-persistent-terminal ci --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Check terminal-core
-        run: npm --prefix packages/terminal-core run check
+        run: |
+          $ErrorActionPreference = 'Stop'
+          npm --prefix packages/terminal-core run check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Check ZCode plugin
-        run: npm --prefix plugin-src/zcode-persistent-terminal run check
+        run: |
+          $ErrorActionPreference = 'Stop'
+          npm --prefix plugin-src/zcode-persistent-terminal run check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify Windows runtime artifacts and fail-fast guards
+        run: |
+          $ErrorActionPreference = 'Stop'
+          node scripts/release/verify-windows-runtime.mjs --all
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Validate build metadata and hashes
         run: |
-          node scripts/release/verify-build.mjs \
-            --tag "$RELEASE_TAG" \
-            --expected-platform "${{ matrix.platform }}" \
-            --expected-arch "${{ matrix.arch }}"
+          $ErrorActionPreference = 'Stop'
+          node scripts/release/verify-build.mjs --tag $env:RELEASE_TAG --expected-platform windows --expected-arch x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package release artifacts
         run: |
-          node scripts/release/package.mjs \
-            --tag "$RELEASE_TAG" \
-            --output release-assets \
-            --platform "${{ matrix.platform }}" \
-            --arch "${{ matrix.arch }}"
+          $ErrorActionPreference = 'Stop'
+          node scripts/release/package.mjs --tag $env:RELEASE_TAG --output release-assets --platform windows --arch x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Upload platform artifacts
+      - name: Upload Windows x64 artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: release-${{ matrix.platform }}
+          name: release-windows-x64
           path: release-assets/*
           if-no-files-found: error
           retention-days: 7
@@ -114,7 +133,7 @@ jobs:
   publish:
     name: Publish GitHub Release
     needs: [prepare, build]
-    runs-on: ubuntu-24.04
+    runs-on: windows-latest
     permissions:
       contents: write
     steps:
@@ -128,52 +147,53 @@ jobs:
         with:
           node-version: 22
 
-      - name: Download all platform artifacts
+      - name: Download Windows x64 artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: release-*
-          merge-multiple: true
+          name: release-windows-x64
           path: release-assets
 
       - name: Verify archives, BUILD hashes, and release manifest
         env:
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
         run: |
-          node scripts/release/verify-artifacts.mjs \
-            --tag "$RELEASE_TAG" \
-            --assets release-assets
+          $ErrorActionPreference = 'Stop'
+          node scripts/release/verify-artifacts.mjs --tag $env:RELEASE_TAG --assets release-assets
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Generate release notes from CHANGELOG
         env:
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
         run: |
-          node scripts/release/release-notes.mjs \
-            --tag "$RELEASE_TAG" \
-            --output release-notes.md
+          $ErrorActionPreference = 'Stop'
+          node scripts/release/release-notes.mjs --tag $env:RELEASE_TAG --output release-notes.md
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
           PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
-        shell: bash
         run: |
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" release-assets/* --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit "$RELEASE_TAG" \
-              --repo "$GITHUB_REPOSITORY" \
-              --title "Super Terminal $RELEASE_TAG" \
-              --notes-file release-notes.md \
-              --prerelease="$PRERELEASE"
-          else
-            args=(
-              --verify-tag
-              --repo "$GITHUB_REPOSITORY"
-              --title "Super Terminal $RELEASE_TAG"
-              --notes-file release-notes.md
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $assets = @(Get-ChildItem -LiteralPath 'release-assets' -File | ForEach-Object { $_.FullName })
+          if ($assets.Count -eq 0) { throw 'No release assets were downloaded.' }
+
+          gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:RELEASE_TAG @assets --repo $env:GITHUB_REPOSITORY --clobber
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            gh release edit $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --title "Super Terminal $env:RELEASE_TAG" --notes-file release-notes.md "--prerelease=$env:PRERELEASE"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            $releaseArgs = @(
+              '--verify-tag'
+              '--repo', $env:GITHUB_REPOSITORY
+              '--title', "Super Terminal $env:RELEASE_TAG"
+              '--notes-file', 'release-notes.md'
             )
-            if [[ "$PRERELEASE" == "true" ]]; then
-              args+=(--prerelease)
-            fi
-            gh release create "$RELEASE_TAG" release-assets/* "${args[@]}"
-          fi
+            if ($env:PRERELEASE -eq 'true') { $releaseArgs += '--prerelease' }
+            gh release create $env:RELEASE_TAG @assets @releaseArgs
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }

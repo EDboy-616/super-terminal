@@ -2,6 +2,8 @@
 
 本文定义 Super Terminal 的协议无关接入方式。当前稳定边界是 **MCP stdio 工具契约 + `TerminalStore` 会话语义**；Agent 是 ZCode、Claude Code、Qoder、DeepSeek Harness，还是其他宿主，不影响这个边界。
 
+> **操作系统支持范围仅 Windows + ConPTY，默认 PowerShell 7；macOS/Linux 待开发（当前不支持）。** MCP stdio、8 个核心工具、gateway 映射和 UI 参考实现保持协议/宿主无关，不构成非 Windows 支持承诺。
+
 > 当前未实现 Terminal Daemon、WebSocket 服务和 HTTP 服务。它们是扩展点，不是现有能力。任何新协议都应通过 gateway/daemon 映射同一契约，不应另建一套 PTY 管理。
 
 ## 1. 架构边界
@@ -23,7 +25,7 @@ Agent / 宿主插件 / 其他协议客户端
               |
               | node-pty
               v
-     PowerShell 7 / POSIX Shell PTY
+     PowerShell 7 / Windows 自定义 Shell（ConPTY）
 ```
 
 稳定内容包括：
@@ -106,7 +108,9 @@ terminal-core / TerminalStore
 }
 ```
 
-常见错误码包括 `session_not_found`、`session_limit`、`session_closing`、`session_exited`、`unsupported_shell`、`spawn_failed`、`invalid_size`、`write_too_large`、`write_queue_limit` 和 `terminal_error`。gateway 应保留 `code` 和 `message`，不要把全部错误压成一个无类型的字符串。
+常见工具错误码包括 `session_not_found`、`session_limit`、`session_closing`、`session_exited`、`unsupported_shell`、`spawn_failed`、`invalid_size`、`write_too_large`、`write_queue_limit` 和 `terminal_error`。gateway 应保留 `code` 和 `message`，不要把全部错误压成一个无类型的字符串。
+
+`unsupported_platform` 是**启动期错误**：非 Windows 上 `TerminalStore` 在模块顶层构造，服务会在 `registerTool` 之前向 stderr 报告错误并以退出码 1 结束。它不会进入已连接 MCP 客户端的 `structuredContent` 包装，gateway 应将其作为服务启动失败处理。启动测试应断言 stderr 与退出码 1，而不是已连接 MCP 的工具错误。
 
 ### 2.2 工具总表
 
@@ -195,7 +199,7 @@ interface RunSessionResult {
 - `quiet` 只表示输出暂时稳定，不表示命令已经完成。
 - `timeout` 只停止等待，不会自动终止命令。
 - 当前没有独立的“取消命令”工具；关闭会话会取消等待并终止进程树。
-- PowerShell 7、`bash`、`sh`、`zsh` 的单行命令可以捕获退出码；多行命令和其他 Shell 返回 `exitCodeKnown=false`。
+- PowerShell 7 与 Windows 自定义 Shell（如 Git Bash/MSYS2/Cygwin）的 `bash`、`sh`、`zsh` 单行命令可以捕获退出码；多行命令和其他 Shell 返回 `exitCodeKnown=false`。该退出码包装仅用于 Windows 自定义 Shell 兼容，不扩展当前 Windows-only 支持范围。
 - `exitCodeKnown=false` 时，`exitCode=null`，不得把它当作 0。
 - `timedOut` 和 `cancelled` 是对应 lifecycle 的布尔标记，不应替代 `completion`。
 
@@ -262,25 +266,26 @@ gateway 应保留这种每会话顺序，不能把同一会话的写入并发下
 
 PTY 不默认继承宿主全部环境变量。默认白名单覆盖：
 
-- 路径与系统：`PATH`、`PATHEXT`、`SYSTEMROOT`、`SYSTEMDRIVE`、`COMSPEC`、`WINDIR`。
-- 临时与用户目录：`TEMP`、`TMP`、`USERPROFILE`、`HOMEDRIVE`、`HOMEPATH`、`APPDATA`、`LOCALAPPDATA`、`PROGRAMDATA`、`PROGRAMFILES`、`PROGRAMFILES(X86)`、`COMMONPROGRAMFILES`、`COMMONPROGRAMFILES(X86)`。
-- 系统信息：`OS`、`PROCESSOR_ARCHITECTURE`、`NUMBER_OF_PROCESSORS`、`USERNAME`、`USERDOMAIN`。
-- Unix 会话：`HOME`、`USER`、`LOGNAME`、`SHELL`。
-- 语言与显示：`LANG`、`LANGUAGE`、`LC_ALL`、`LC_CTYPE`、`TMPDIR`、`DISPLAY`、`WAYLAND_DISPLAY`、`SSH_AUTH_SOCK`。
+- Windows 路径与系统：`PATH`、`PATHEXT`、`SYSTEMROOT`、`SYSTEMDRIVE`、`COMSPEC`、`WINDIR`。
+- Windows 临时与用户目录：`TEMP`、`TMP`、`USERPROFILE`、`HOMEDRIVE`、`HOMEPATH`、`APPDATA`、`LOCALAPPDATA`、`PROGRAMDATA`、`PROGRAMFILES`、`PROGRAMFILES(X86)`、`COMMONPROGRAMFILES`、`COMMONPROGRAMFILES(X86)`。
+- Windows 系统信息：`OS`、`PROCESSOR_ARCHITECTURE`、`NUMBER_OF_PROCESSORS`、`USERNAME`、`USERDOMAIN`。
+- Windows 自定义 Shell：`HOME`、`USER`、`LOGNAME`、`SHELL`。
+- 自定义 Shell、显示与 SSH agent 兼容：`LANG`、`LANGUAGE`、`LC_ALL`、`LC_CTYPE`、`TMPDIR`、`DISPLAY`、`WAYLAND_DISPLAY`、`SSH_AUTH_SOCK`。
 
-`TERM=xterm-256color` 和 `COLORTERM=truecolor` 由核心强制设置。API Key、Token 和其他宿主密钥不会默认进入 Shell。
+这些键为 Windows 自定义 Shell 和 SSH agent 保留，不扩展当前 Windows-only 支持范围。`TERM=xterm-256color` 和 `COLORTERM=truecolor` 由核心强制设置。API Key、Token 和其他宿主密钥不会默认进入 Shell。
 
 嵌入方可通过 `TerminalStoreOptions.env` 显式追加变量；当前 MCP 工具没有逐次调用传入任意环境变量的参数。gateway 不得为了“兼容宿主”把全部宿主环境变量转发给 PTY。需要密钥时，应按最小权限显式注入，并避免写入输出和审计日志。
 
 ### 3.5 进程清理
 
-关闭会话时，核心按平台清理进程树：
+关闭会话时，核心在 Windows 上清理进程树：
 
-- Windows：枚举后代进程，使用 `taskkill /pid <pid> /T /F`，并保留直接终止和超时兜底。
-- Unix：向进程组和已枚举后代发送 `SIGTERM`；宽限期结束后发送 `SIGKILL`。
-- 服务收到 `SIGTERM`、`SIGINT` 或 stdio 结束时，调用 `closeAll()` 后再退出。
+- 使用 PowerShell 7 `Get-Process` 枚举后代进程。
+- 使用 `taskkill /pid <pid> /T /F` 终止进程树。
+- 保留宽限期、直接终止和 `pty.kill` 兜底。
+- 服务收到 `SIGTERM`、`SIGINT` 或 stdio 结束时，调用 `closeAll()` 后再退出；这些是 Node 服务生命周期信号，不代表非 Windows Shell 支持。
 
-清理是尽力而为，不是安全隔离。受限账户、逃逸进程或系统级服务可能无法被完全清理；集成方仍需限制服务权限，并监控遗留进程。
+清理是尽力而为，不是安全隔离。若 Shell 先退出而后代进程仍存活，当前实现可能遗漏；受限账户、逃逸进程或系统级服务也可能无法被完全清理。集成方仍需限制服务权限，并监控遗留进程。
 
 ## 4. 安全边界
 
@@ -317,12 +322,12 @@ node packages/terminal-core/dist/server.mjs --workspace "D:\Projects\demo" --max
 
 ```text
 --workspace <path>          新会话默认工作目录
---shell <path>              Shell 可执行文件
+--shell <path>              Windows 自定义 Shell 可执行文件
 --max-sessions <n>          最大会话数，默认 12，范围 1–64
 --max-output-bytes <n>      每会话输出上限，默认 1048576
 ```
 
-Windows 默认使用 PowerShell 7（`pwsh -NoProfile -NoLogo`），并拒绝 `powershell.exe` / Windows PowerShell 5.1。其他平台使用系统 Shell。
+Windows 默认使用 PowerShell 7（`pwsh -NoProfile -NoLogo`），并拒绝 `powershell.exe` / Windows PowerShell 5.1。`--shell` 可指定 Git Bash、MSYS2、Cygwin 等 Windows 自定义 Shell；macOS/Linux 待开发（当前不支持）。
 
 ### 步骤 3：注册 MCP stdio 服务
 
@@ -396,6 +401,8 @@ close_session(sessionId)
 
 ## 6. 测试分层与发布门禁
 
+当前 Windows-only CI 尚未全量重新验证；在全量通过前，本节定义的门禁不能记为已通过。
+
 | 层级 | 目的 | 是否需要真实 Agent 登录 | 门禁属性 |
 | --- | --- | --- | --- |
 | 核心契约 smoke | 验证工具、结构化结果、PTY、并发隔离、增量读取和清理 | 否 | 是 |
@@ -410,7 +417,7 @@ npm --prefix packages/terminal-core run check
 node scripts/verify-integration-contract.mjs
 ```
 
-第一条命令执行 TypeScript 检查、真实 PTY 单元测试、构建和 MCP stdio smoke；第二条额外校验插件源码/发布清单、核心工具注解、空会话读取，以及 `create/run/read/close` 的结构化结果和双会话输出隔离。现有 smoke 覆盖：
+第一条命令执行 TypeScript 检查、真实 Windows ConPTY 单元测试、构建和 MCP stdio smoke；第二条额外校验插件源码/发布清单、核心工具注解、空会话读取，以及 `create/run/read/close` 的结构化结果和双会话输出隔离。Windows-only CI 目标为 9 个 check：terminal-core/插件 × Node 20/22/24 的 6 个 package check，加 `verify-clean-install`、`adapter-e2e`、`browser-e2e`。现有 smoke 覆盖：
 
 - 8 个核心工具存在，核心不暴露面板工具或 UI 元数据。
 - 无会话读取返回 `session_not_found`，且不会隐式创建。
@@ -418,7 +425,7 @@ node scripts/verify-integration-contract.mjs
 - `terminal_run` 的 `quiet`、退出码和 `commandId`。
 - 会话关闭与最终清理。
 
-TerminalStore 单元测试还覆盖同会话串行、超时、取消、非零退出码、环境白名单、输出上限、写入上限、子进程清理、会话上限和 Windows PowerShell 5.1 拒绝。
+TerminalStore 单元测试的验收范围还包括同会话串行、超时、取消、非零退出码、环境白名单、输出上限、ConPTY callback 背压与关闭取消、子进程清理、会话上限、Windows PowerShell 5.1 拒绝，以及 Windows Git Bash/MSYS2 自定义 Shell 的退出码和环境继承。
 
 ### 6.2 新协议适配测试
 
@@ -436,7 +443,7 @@ TerminalStore 单元测试还覆盖同会话串行、超时、取消、非零退
 
 ### 6.3 可选的 Qoder / Claude Code / DSH E2E
 
-以下脚本只在对应 runtime 和凭据可用时执行真实 Agent 调用：
+以下脚本仅在 Windows 上运行，并固定使用 PowerShell 7；只在对应 runtime 和凭据可用时执行真实 Agent 调用：
 
 ```pwsh
 node adapters/qoder/test/e2e.mjs
@@ -473,6 +480,7 @@ node adapters/deep-harness/test/e2e.mjs
 
 ## 9. 接入验收清单
 
+- [ ] 在 Windows + PowerShell 7 + ConPTY 上运行；macOS/Linux 待开发（当前不支持）。
 - [ ] 使用 8 个核心工具，不依赖 ZCode UI 工具或资源。
 - [ ] 显式使用 `sessionId`，正确处理默认会话解析。
 - [ ] 使用返回的 `sequence` 做增量读取，并处理 `truncated`。

@@ -1,6 +1,4 @@
-import { build } from "esbuild";
-import { existsSync } from "node:fs";
-import { chmod, cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -13,8 +11,14 @@ import {
   resolveGitCommit,
   sha256,
 } from "../../../scripts/release/lib/release.mjs";
+import {
+  assertWindowsBuildHost,
+  validateWindowsNodePty,
+} from "../../../scripts/release/lib/windows-runtime.mjs";
 
 const sourceRoot = fileURLToPath(new URL("..", import.meta.url));
+assertWindowsBuildHost("zcode-persistent-terminal");
+const { build } = await import("esbuild");
 const repoRoot = resolve(sourceRoot, "../..");
 const stageRoot = resolve(repoRoot, "plugins/zcode-persistent-terminal");
 const runtimeRoot = join(stageRoot, "runtime");
@@ -158,26 +162,20 @@ await writeFile(join(uiRoot, "panel.html"), panelHtml, "utf8");
 
 const nodePtyTarget = join(runtimeRoot, "node_modules/node-pty");
 await cp(join(nodeModules, "node-pty"), nodePtyTarget, { recursive: true });
-if (process.platform === "linux") {
-  const linuxPrebuildRoot = join(nodePtyTarget, "prebuilds", `linux-${process.arch}`);
-  await mkdir(linuxPrebuildRoot, { recursive: true });
-  await cp(join(nodePtyTarget, "build/Release/pty.node"), join(linuxPrebuildRoot, "pty.node"));
-  const spawnHelper = join(nodePtyTarget, "build/Release/spawn-helper");
-  if (existsSync(spawnHelper)) {
-    await cp(spawnHelper, join(linuxPrebuildRoot, "spawn-helper"));
-    await chmod(join(linuxPrebuildRoot, "spawn-helper"), 0o755);
+const prebuildRoot = join(nodePtyTarget, "prebuilds");
+const windowsPrebuilds = new Set(["win32-x64", "win32-arm64"]);
+for (const entry of await readdir(prebuildRoot, { withFileTypes: true })) {
+  if (entry.isDirectory() && !windowsPrebuilds.has(entry.name)) {
+    await rm(join(prebuildRoot, entry.name), { recursive: true, force: true });
   }
 }
-for (const helper of [
-  join(nodePtyTarget, "prebuilds/darwin-arm64/spawn-helper"),
-  join(nodePtyTarget, "prebuilds/darwin-x64/spawn-helper"),
-]) {
-  await chmod(helper, 0o755);
-}
+await rm(join(nodePtyTarget, "lib/unixTerminal.js"), { force: true });
+await rm(join(nodePtyTarget, "README.md"), { force: true });
 for (const removable of ["build", "third_party", "deps", "src", "scripts", "binding.gyp"]) {
   await rm(join(nodePtyTarget, removable), { recursive: true, force: true });
 }
 await pruneGeneratedFiles(nodePtyTarget);
+await validateWindowsNodePty(stageRoot, { arch: process.arch });
 
 await writeFile(
   join(runtimeRoot, "package.json"),

@@ -1,10 +1,12 @@
-import { build } from "esbuild";
 import { mkdir, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
+import { assertWindowsBuildHost } from "../../../scripts/release/lib/windows-runtime.mjs";
 
 const packageRoot = fileURLToPath(new URL("..", import.meta.url));
 const distRoot = resolve(packageRoot, "dist");
+assertWindowsBuildHost("terminal-core");
+const { build } = await import("esbuild");
 
 await rm(distRoot, { recursive: true, force: true });
 await mkdir(distRoot, { recursive: true });

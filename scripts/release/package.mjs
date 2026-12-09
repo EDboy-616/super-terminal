@@ -19,7 +19,7 @@ function archiveMode(name) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  if (!args.tag) throw new Error("Usage: node scripts/release/package.mjs --tag vX.Y.Z [--output release-assets] [--allow-untagged]");
+  if (!args.tag) throw new Error("Usage: node scripts/release/package.mjs --tag vX.Y.Z [--output release-assets] [--platform windows] [--arch x64] [--allow-untagged]");
   const output = resolve(repoRoot, args.output || "release-assets");
   assertOk(output !== repoRoot, "Output must not be the repository root");
   await mkdir(output, { recursive: true });
