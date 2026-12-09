@@ -10,9 +10,11 @@
 
 > 新 Agent 接入、gateway 映射、工具契约和测试分层见 [Agent 集成契约](docs/agent-integration.md)。
 
-![ZCode Plugin](https://img.shields.io/badge/ZCode-Plugin-0A84FF)
+![CI](https://github.com/EDboy-616/super-terminal/actions/workflows/ci.yml/badge.svg)
 ![Version](https://img.shields.io/badge/version-0.5.0--beta.1-2EA043)
-![Windows](https://img.shields.io/badge/Windows-x64%20%7C%20arm64-0078D6?logo=windows&logoColor=white)
+![License](https://img.shields.io/badge/license-MIT-3DA639)
+![Node](https://img.shields.io/badge/node-20%2B-339933?logo=node.js&logoColor=white)
+![Platforms](https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-555555)
 ![PowerShell](https://img.shields.io/badge/PowerShell-7-5391FE?logo=powershell&logoColor=white)
 ![MCP Apps](https://img.shields.io/badge/MCP-Apps-8B5CF6)
 
@@ -43,7 +45,7 @@ Agent 可以执行命令，但普通工具调用通常缺少一个**持续存在
 | 🖥️ **右侧终端面板** | 基于 MCP Apps 与 xterm.js，可手动或由 Agent 自动激活 |
 | ⚡ **真正 PTY** | 不是 `stdout` 管道模拟，支持 ANSI、光标和交互式程序 |
 | 🧠 **Agent 可控** | 创建、切换、写入、执行、读取和关闭会话；面板视口同步 PTY 尺寸 |
-| 🔁 **会话持久** | 面板重连后保留进程、工作目录与输出历史 |
+| 🔁 **会话持久** | MCP 服务进程存活期间，面板重连后保留进程、工作目录与输出历史 |
 | 🗂️ **多会话** | 每个会话拥有独立 PTY、目录和滚动缓冲区 |
 | 📡 **增量读取** | 通过输出序号只拉取新内容，避免重复上下文 |
 | 🗂️ **顶部会话标签** | Agent 多开终端后自动新增 01/02/03/04 标签并激活 |
@@ -150,37 +152,45 @@ Agent 可以执行命令，但普通工具调用通常缺少一个**持续存在
 
 ```text
 .
+├── .github/workflows/
+│   ├── ci.yml                  # 三平台 × Node 20/22/24 CI 门禁
+│   └── release.yml             # v* tag 三平台构建与 Release
 ├── docs/
-│   ├── agent-integration.md     # 协议无关 Agent 集成契约
-│   └── images/
-│       └── terminal-index-dark.png
-├── adapters/
-│   ├── claude-code/           # 可选的 Claude Code stdio 参考适配器
-│   ├── deep-harness/          # 可选的 DeepSeek Harness MCP Client 适配
-│   └── qoder/                 # 可选的 Qoder stdio 参考适配器
+│   ├── agent-integration.md    # 协议无关 Agent 集成契约
+│   ├── release.md              # 发布、校验与回滚流程
+│   └── images/terminal-index-dark.png
+├── adapters/                   # 可选参考适配器，不是唯一接入方式
+│   ├── claude-code/
+│   ├── deep-harness/
+│   └── qoder/
 ├── scripts/
 │   ├── setup-claude-code.mjs
 │   ├── setup-deep-harness.mjs
-│   └── setup-qoder.mjs
-├── plugin-src/
-│   └── zcode-persistent-terminal/
-│       ├── src/                 # TypeScript 服务端、PTY 会话与面板 UI
-│       ├── scripts/build.mjs    # 打包服务端、内联面板、整理运行时依赖
-│       ├── test/                # PTY 单元测试与 MCP 端到端冒烟测试
-│       └── package-lock.json
-├── packages/
-│   └── terminal-core/
-│       ├── src/                 # 便携 MCP 服务与多会话 PTY 核心
-│       ├── test/                # 四会话并发与 stdio 冒烟测试
-│       ├── scripts/build.mjs
-│       └── README.md            # 通用 MCP stdio 接入
+│   ├── setup-qoder.mjs
+│   ├── verify-integration-contract.mjs
+│   ├── verify-clean-install.mjs
+│   └── release/                # 版本、构建、归档与发布校验
+├── plugin-src/zcode-persistent-terminal/
+│   ├── src/                    # TypeScript 服务端、PTY 会话与面板 UI
+│   ├── scripts/                # 构建与 node-pty 权限修复
+│   ├── test/                   # PTY、颜色与 MCP smoke 测试
+│   ├── e2e/                    # Playwright 浏览器 E2E 与 mock host
+│   └── package-lock.json
+├── packages/terminal-core/
+│   ├── src/                    # 便携 MCP 服务与多会话 PTY 核心
+│   ├── test/                   # 并发、隔离、生命周期与 stdio smoke
+│   ├── scripts/                # 构建与 node-pty 权限修复
+│   └── README.md               # 通用 MCP stdio 接入
 ├── plugins/
-│   ├── marketplace.json         # 本地 ZCode 插件市场
+│   ├── marketplace.json        # 本地 ZCode 插件市场
 │   └── zcode-persistent-terminal/
-│       ├── .zcode-plugin/       # 插件清单与右侧面板声明
-│       ├── runtime/             # MCP 服务与 node-pty 运行时
-│       ├── ui/panel.html        # 自包含 xterm.js 面板
-│       └── licenses/            # 第三方许可
+│       ├── .zcode-plugin/      # 插件清单与右侧面板声明
+│       ├── runtime/            # MCP 服务与 node-pty 运行时
+│       ├── ui/panel.html       # 自包含 xterm.js 面板
+│       ├── BUILD.json          # 可复现构建元数据与文件哈希
+│       └── licenses/           # 第三方许可
+├── CHANGELOG.md
+├── LICENSE
 └── README.md
 ```
 
@@ -236,6 +246,7 @@ npm --prefix packages/terminal-core run check
 node scripts/verify-integration-contract.mjs
 node scripts/verify-clean-install.mjs
 npm --prefix plugin-src/zcode-persistent-terminal/e2e ci
+npm --prefix plugin-src/zcode-persistent-terminal/e2e run browser:install
 npm --prefix plugin-src/zcode-persistent-terminal/e2e test
 ```
 
@@ -249,25 +260,36 @@ npm --prefix plugin-src/zcode-persistent-terminal/e2e test
 plugins/zcode-persistent-terminal/
 ```
 
+## 🚀 发布
+
+推送 `v*` tag 后，GitHub Actions 会在 Windows、macOS、Linux 上执行完整检查、构建和打包，并创建或更新 GitHub Release。发布产物包含 terminal-core tarball、ZCode 插件 zip、聚合清单和 `SHA256SUMS`。
+
+版本同步、来源校验、BUILD 哈希、归档校验和回滚步骤见 [发布工程](docs/release.md)。
+
 ## 🧪 验证状态
+
+最近一次完整验证：**2026-12-10**。
 
 | 检查项 | 状态 |
 | --- | --- |
 | TypeScript 类型检查 | ✅ 通过 |
-| 三平台 CI 矩阵 | ✅ 已配置，首次 GitHub Runner 结果待确认 |
-| 干净安装与打包验证 | ✅ 本地通过 |
+| 三平台 CI 矩阵 | ✅ Windows / macOS 15 Intel / Ubuntu 24.04，24/24 job 通过 |
+| Node.js 版本矩阵 | ✅ Node 20 / 22 / 24 通过 |
+| 干净安装与打包验证 | ✅ 三平台通过，含 core tarball consumer 安装 |
+| Agent 集成契约 | ✅ 工具、注解、清单、结构化结果与双会话隔离通过 |
 | 浏览器 E2E（Playwright/Chromium） | ✅ 8/8 通过 |
 | PTY 创建、执行、增量读取 | ✅ 通过 |
 | 多会话隔离与输出上限 | ✅ 通过 |
 | 便携 MCP 核心契约 smoke | ✅ 通过 |
 | Qoder / Claude Code / DSH 协议适配 | ✅ 已提供可选参考适配器 |
-| 真实 Agent E2E（需 runtime + 凭据） | 🟡 可选；跳过不阻断发布 |
+| 真实 Agent E2E（需 runtime + 凭据） | 🟡 可选；DSH 真实调用通过，Qoder / Claude Code 未登录时跳过 |
 | MCP 工具与 HTML 资源加载 | ✅ 通过 |
 | ZCode 实际安装与右侧面板 | ✅ 已验证 |
 | 面板重连后的会话持久性 | ✅ 已验证 |
-| Windows x64 + PowerShell 7.6.10 | ✅ 已测试 |
-| macOS | 🟡 已打包，未实测 |
-| Linux | 🟠 需要重新构建 node-pty |
+| Windows x64 + PowerShell 7 | ✅ 本地与 CI 通过 |
+| macOS 15 Intel | ✅ CI 通过 |
+| Linux（Ubuntu 24.04） | ✅ CI 通过，node-pty 源码构建通过 |
+| `main` 分支保护 | ✅ 24 个 required checks，禁止直接推送和强制推送 |
 
 ## ⚠️ 边界与安全
 
@@ -287,7 +309,7 @@ plugins/zcode-persistent-terminal/
 - `terminal_run` 的 `quiet` 只表示输出暂时稳定，不代表命令已经完成；`timeout` 只停止等待，不会自动终止命令。默认 Shell 会返回 `exitCode/exitCodeKnown`，不支持的 Shell 明确返回未知。
 - Windows 默认使用 PowerShell 7，并明确拒绝 `powershell.exe` / Windows PowerShell 5.1。
 - PTY 只继承系统必要环境变量白名单，不默认继承 API Key、Token 等宿主变量；程序化接入可通过 `env` 显式追加。
-- 关闭会话会等待进程树清理：Windows 使用 `taskkill /T /F`，Unix 使用进程组 `SIGTERM`，超时后 `SIGKILL`。
+- 关闭会话会等待进程树清理：Windows 枚举后代进程并使用 `taskkill /T /F`，Unix 使用进程组与后代枚举发送 `SIGTERM`，超时后 `SIGKILL`。
 
 ### 安全提醒
 
