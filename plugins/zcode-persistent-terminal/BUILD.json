@@ -1,13 +1,13 @@
 {
   "plugin": "zcode-persistent-terminal",
-  "version": "0.2.0",
-  "builtAt": "2026-12-08T16:28:05.147Z",
-  "node": "v24.22.3",
+  "version": "0.4.9",
+  "builtAt": "2026-12-09T03:55:39.102Z",
+  "node": "v26.14.0",
   "platform": "win32",
   "arch": "x64",
   "terminalBackend": "winpty",
   "files": {
-    "runtime/server.mjs": "b4488ad151417050e49964a26767b64a889569e3bae837b5216ea0abcf1442f4",
-    "ui/panel.html": "7a32a9b798fdb34734db0c9804a7fe1306b7c3112aba935dc424bd1b38c91102"
+    "runtime/server.mjs": "14cd5f895ad1fcfbb4785ca787cafc240291966f8fddfd7d64be51d3245100fb",
+    "ui/panel.html": "7bc5b1dd548c192e79f9b93d60ee8d50873a26ef41781c27faea9c2891a5adea"
   }
 }

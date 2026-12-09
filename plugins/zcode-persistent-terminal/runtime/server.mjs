@@ -28172,7 +28172,7 @@ var TerminalStore = class {
           TERM: "xterm-256color",
           COLORTERM: "truecolor"
         },
-        useConpty: false
+        useConpty: true
       });
     } catch (error46) {
       const message = error46 instanceof Error ? error46.message : String(error46);
@@ -28425,9 +28425,9 @@ var TerminalStore = class {
 };
 
 // src/server.ts
-var PLUGIN_VERSION = "0.2.0";
+var PLUGIN_VERSION = "0.4.9";
 var SURFACE_ID = "terminal";
-var PANEL_URI = "ui://zcode-persistent-terminal/panel.html";
+var PANEL_URI = `ui://zcode-persistent-terminal/panel-${PLUGIN_VERSION}.html`;
 var STATE_URI = "ui://zcode-persistent-terminal/state.json";
 var HTML_MIME = "text/html;profile=mcp-app";
 var JSON_MIME = "application/json";

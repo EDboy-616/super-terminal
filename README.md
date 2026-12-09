@@ -8,7 +8,7 @@
 **不是命令日志，也不是一次性 Shell——关闭面板、重连宿主，进程和输出都还在。**
 
 ![ZCode Plugin](https://img.shields.io/badge/ZCode-Plugin-0A84FF)
-![Version](https://img.shields.io/badge/version-0.2.0-2EA043)
+![Version](https://img.shields.io/badge/version-0.4.9-2EA043)
 ![Windows](https://img.shields.io/badge/Windows-x64%20%7C%20arm64-0078D6?logo=windows&logoColor=white)
 ![PowerShell](https://img.shields.io/badge/PowerShell-7-5391FE?logo=powershell&logoColor=white)
 ![MCP Apps](https://img.shields.io/badge/MCP-Apps-8B5CF6)
@@ -45,6 +45,13 @@ ZCode 的 Agent 可以执行命令，但普通工具调用通常缺少一个**�
 | 📡 **增量读取** | 通过输出序号只拉取新内容，避免重复上下文 |
 | 🗂️ **顶部会话标签** | Agent 多开终端后自动新增 01/02/03/04 标签并激活 |
 | 🎨 **数字语义着色** | 正数红色、负数绿色、零中性，遵循 A 股颜色习惯 |
+| 🧪 **完整终端渲染** | Truecolor、ANSI 属性、Unicode 15 grapheme clusters 与 emoji 组合字符 |
+| 🖼️ **行内图片** | 支持 SIXEL 与 iTerm2 Inline Image Protocol，带内存上限与占位降级 |
+| ⚡ **GPU 加速** | 优先使用 WebGL2 渲染，初始化失败或上下文丢失时自动回退 DOM |
+| 🔗 **智能链接** | 自动识别普通 URL，并仅允许 http/https 外部链接 |
+| 📋 **剪贴板与复制** | 支持 OSC 52 安全写入、普通复制粘贴，以及富文本/纯文本 COPY |
+| 📊 **终端进度** | 支持 ConEmu OSC 9;4 进度状态并在底部状态栏显示 |
+| 🔎 **输出搜索** | `Ctrl+F` 或 FIND 打开搜索，支持全部高亮、结果计数与 Esc 关闭 |
 | 🪟 **PowerShell 7** | Windows 默认以 `pwsh -NoProfile -NoLogo` 启动 |
 | 📦 **开箱即用** | 提交构建产物与 node-pty 预编译文件，无需运行时下载 |
 
