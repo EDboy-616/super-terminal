@@ -20,6 +20,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: 5
       matrix:
         os: [ubuntu-24.04, windows-latest, macos-15-intel]
         node-version: ["20", "22", "24"]
@@ -128,6 +129,7 @@ jobs:
 
   verify-clean-install:
     name: Verify clean install / ${{ matrix.os }} / Node 22
+    needs: package
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
