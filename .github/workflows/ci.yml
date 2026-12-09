@@ -107,6 +107,7 @@ jobs:
 
       - name: Upload package logs
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: logs-${{ matrix.package.slug }}-${{ matrix.os }}-node${{ matrix.node-version }}-${{ github.run_attempt }}
@@ -116,6 +117,7 @@ jobs:
 
       - name: Upload build artifacts
         if: ${{ always() && hashFiles(format('.ci-logs/{0}/build-complete', matrix.package.slug)) != '' }}
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: build-${{ matrix.package.slug }}-${{ matrix.os }}-node${{ matrix.node-version }}-${{ github.run_attempt }}
@@ -179,6 +181,7 @@ jobs:
 
       - name: Upload clean-install logs
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: logs-verify-clean-install-${{ matrix.os }}-${{ github.run_attempt }}
@@ -230,6 +233,7 @@ jobs:
 
       - name: Upload adapter E2E logs
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: logs-adapter-e2e-${{ matrix.os }}-${{ github.run_attempt }}
@@ -282,6 +286,7 @@ jobs:
 
       - name: Upload browser E2E logs
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: logs-browser-e2e-${{ github.run_attempt }}
@@ -291,6 +296,7 @@ jobs:
 
       - name: Upload browser E2E reports
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: browser-e2e-report-${{ github.run_attempt }}
