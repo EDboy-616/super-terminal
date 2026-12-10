@@ -4,6 +4,7 @@
 /plugin-src/**/.build-ui/
 /.share-stage/
 /.qoder/
+/.zcode/
 /.claude/settings.local.json
 
 # Local share archives

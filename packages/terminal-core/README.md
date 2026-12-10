@@ -1,8 +1,8 @@
 # @super-terminal/terminal-core
 
-便携式 MCP stdio 终端核心。它不依赖 ZCode，可让任何支持 MCP stdio 的 Agent 创建、写入、读取和关闭多个并行 PTY 会话。
+Windows 专属的 MCP stdio 终端核心。它不依赖 ZCode，可让任何支持 MCP stdio 的 Agent 创建、写入、读取和关闭多个并行 ConPTY 会话。
 
-当前稳定边界是 **MCP stdio 工具契约 + `TerminalStore` 会话语义**。ZCode 插件只是 UI/宿主参考实现；其他协议应通过 gateway/daemon 映射同一契约，不应复制 PTY 管理。完整规范见 [Agent 集成契约](../../docs/agent-integration.md)。
+**操作系统支持范围仅 Windows + ConPTY，默认 PowerShell 7；macOS/Linux 待开发（当前不支持）。** 当前稳定边界是 **MCP stdio 工具契约 + `TerminalStore` 会话语义**，与 Agent 宿主无关。ZCode 插件只是 UI/宿主参考实现；其他协议应通过 gateway/daemon 映射同一契约，不应复制 PTY 管理。完整规范见 [Agent 集成契约](../../docs/agent-integration.md)。
 
 当前提供三个可选参考适配器：
 
@@ -16,7 +16,8 @@
 
 - 标准 MCP stdio 服务，无 ZCode UI、Surface 或插件市场依赖。
 - 多会话并行：每个会话拥有独立 PTY、工作目录、输出缓冲和序号。
-- Windows 默认使用 PowerShell 7，其他平台使用系统 Shell。
+- Windows 默认使用 PowerShell 7（`pwsh -NoProfile -NoLogo`），拒绝 Windows PowerShell 5.1。
+- 支持 `--shell` 指定 Windows 自定义 Shell，包括 Git Bash、MSYS2、Cygwin 等。
 - 支持增量读取、ANSI 原始输出、静默等待、超时和会话限制。
 - 提供 CLI 参数和环境变量配置。
 
@@ -31,7 +32,7 @@ Agent / 宿主插件 / gateway
             |
         TerminalStore
             |
-          PTY
+        ConPTY
 ```
 
 - 核心服务拥有唯一的 `TerminalStore`，不依赖 ZCode UI、Surface 或插件市场。
@@ -40,6 +41,8 @@ Agent / 宿主插件 / gateway
 - 每个 stdio 服务进程拥有独立会话；跨进程、跨 Agent 共享需要未来 Daemon。
 
 ## 本地安装
+
+前置条件：Windows、PowerShell 7 和 Node.js 20+。macOS/Linux 待开发（当前不支持）。
 
 在仓库根目录执行：
 
@@ -117,7 +120,7 @@ claude mcp add persistent-terminal -- persistent-terminal-mcp --workspace "D:\Pr
 | `terminal_list_sessions` | 列出会话、目录、状态和当前会话 |
 | `terminal_activate_session` | 切换默认会话 |
 | `terminal_write` | 写入文本或控制字符 |
-| `terminal_run` | 串行执行命令，返回生命周期状态；PowerShell 7 / POSIX Shell 捕获退出码 |
+| `terminal_run` | 串行执行命令，返回生命周期状态；PowerShell 7 / Windows 自定义 Shell 捕获退出码 |
 | `terminal_read` | 读取已有会话输出，支持增量和原始 ANSI；不隐式创建会话 |
 | `terminal_resize` | 调整 PTY 尺寸 |
 | `terminal_close_session` | 终止进程树并移除会话 |
@@ -151,10 +154,12 @@ Agent 可以并行调用三个 `terminal_run`，核心会为每个会话维持�
 
 ```text
 --workspace <path>          新会话默认工作目录
---shell <path>              Shell 可执行文件
+--shell <path>              Windows 自定义 Shell 可执行文件
 --max-sessions <n>          最大并发会话数，默认 12
 --max-output-bytes <n>      每会话输出上限，默认 1048576
 ```
+
+`--shell`（或 `TERMINAL_SHELL`）可指向 Windows 自定义 Shell，例如 Git Bash、MSYS2 或 Cygwin。`terminal_run` 对 PowerShell 7 与 `bash/sh/zsh` 的单行命令使用退出码包装；多行命令和其他 Shell 返回 `exitCodeKnown=false`。该兼容仅适用于 Windows 自定义 Shell，不扩展当前 Windows-only 支持范围。
 
 ### 环境变量
 
@@ -170,11 +175,12 @@ TERMINAL_MAX_OUTPUT_BYTES
 ## 执行与安全边界
 
 - 同一会话的 `write/run/resize/close` 串行执行，避免命令和输出交叉；不同会话保持并行。
-- `terminal_run` 返回 `commandId`、`startedAt`、`finishedAt`、`completion`、`timedOut`、`cancelled`、`exitCode` 和 `exitCodeKnown`。`quiet` 不是命令完成信号，`timeout` 不会终止命令；不支持的 Shell 返回 `exitCodeKnown=false`。
-- Windows 使用 ConPTY，默认 PowerShell 7；配置为 `powershell.exe` 时直接拒绝。
-- PTY 环境变量使用白名单，宿主 API Key/Token 不会默认进入 Shell。嵌入方可通过 `TerminalStoreOptions.env` 显式追加变量。
+- `terminal_run` 返回 `commandId`、`startedAt`、`finishedAt`、`completion`、`timedOut`、`cancelled`、`exitCode` 和 `exitCodeKnown`。`quiet` 不是命令完成信号，`timeout` 不会终止命令；PowerShell 7 与受支持的 Windows 自定义 Shell 可捕获退出码，其他 Shell 返回 `exitCodeKnown=false`。
+- 仅支持 Windows + ConPTY，默认 PowerShell 7；配置为 `powershell.exe` 时直接拒绝。`--shell` 保留给 Windows 自定义 Shell 使用。
+- 非 Windows 启动会在 MCP 工具注册前以 stderr 和退出码 1 报告 `unsupported_platform`，不会返回已连接客户端的 `structuredContent` 工具错误。
+- PTY 环境变量使用白名单，宿主 API Key/Token 不会默认进入 Shell；`HOME/USER/LOGNAME/SHELL/LANG/LANGUAGE/LC_ALL/LC_CTYPE/TMPDIR/DISPLAY/WAYLAND_DISPLAY/SSH_AUTH_SOCK` 等键为 Windows 自定义 Shell 与 SSH agent 保留。嵌入方可通过 `TerminalStoreOptions.env` 显式追加变量。
 - 每会话默认限制 1 MiB 输出、4096 个输出块、10 分钟输出年龄；待写入数据默认上限 1 MiB。
-- 关闭会话会清理进程树：Windows 使用 `taskkill /T /F`，Unix 使用进程组信号并保留强制清理兜底。
+- 关闭会话会清理 Windows 进程树：枚举后代进程并使用 `taskkill /T /F`，保留宽限期和 `pty.kill` 兜底。清理为尽力而为；Shell 先退出后的后代清理仍为已知限制。
 
 终端工具等价于让 Agent 以服务进程的用户权限执行任意命令。`cwd` 不是沙箱，MCP 注解不是授权，环境白名单也不是秘密管理。当前核心没有多租户隔离、鉴权、会话 ACL 或审计；需要这些能力时，应由 gateway/未来 daemon 在核心之外实现，且不得复制 PTY 管理层。
 
@@ -189,18 +195,18 @@ TERMINAL_MAX_OUTPUT_BYTES
 ## 开发校验
 
 ```pwsh
-npm install
+npm ci
 npm run check
 ```
 
 `npm run check` 会执行：
 
 1. TypeScript 类型检查
-2. 真实 PTY 单元测试，包括四会话并发隔离
+2. 真实 Windows ConPTY 单元测试，包括四会话并发隔离
 3. esbuild 打包
 4. MCP stdio 端到端冒烟测试
 
-这套 `check` 是核心契约 smoke，也是 Agent 集成的发布门禁。新协议适配还应增加无登录的 gateway 契约测试，覆盖参数、错误、序号、生命周期、环境变量和进程清理。
+这套 `check` 是核心契约 smoke，也是 Agent 集成的发布门禁。Windows-only CI 全量通过前，验证状态为 **待重新验证**。新协议适配还应增加无登录的 gateway 契约测试，覆盖参数、错误、序号、生命周期、环境变量和进程清理。
 
 Qoder、Claude Code、DSH 的真实 Agent E2E 只在 runtime 和凭据可用时运行；缺少时会输出 `*_E2E_SKIP` 并以退出码 0 结束。跳过表示未验证，不能记成通过，**真实认证 E2E 不是发布门禁**。新 Agent 的完整接入步骤见 [Agent 集成契约](../../docs/agent-integration.md#5-新-agent-接入步骤)。
 

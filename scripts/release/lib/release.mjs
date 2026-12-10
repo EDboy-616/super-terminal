@@ -151,16 +151,13 @@ export function parseTag(tag) {
 }
 
 export function platformId(platform = process.platform) {
-  const mapping = { win32: "windows", darwin: "macos", linux: "linux" };
-  const id = mapping[platform];
-  assertOk(id, `Unsupported release platform: ${platform}`);
-  return id;
+  if (platform !== "win32") fail(`Unsupported release platform: ${platform}`);
+  return "windows";
 }
 
 export function expectedBackend(platform = process.platform) {
-  if (platform === "win32") return "conpty";
-  if (platform === "darwin" || platform === "linux") return "posix";
-  return fail(`Unsupported release platform: ${platform}`);
+  if (platform !== "win32") fail(`Unsupported release platform: ${platform}`);
+  return "conpty";
 }
 
 export function extractConst(source, name) {

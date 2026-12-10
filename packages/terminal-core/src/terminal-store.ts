@@ -1,8 +1,18 @@
-import nodePty from "node-pty";
+import { createRequire } from "node:module";
+import type { IPty } from "node-pty";
 import { execFileSync, spawn } from "node:child_process";
 import { accessSync, constants, existsSync } from "node:fs";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
+
+const require = createRequire(import.meta.url);
+type NodePty = typeof import("node-pty");
+let nodePtyModule: NodePty | undefined;
+
+function loadNodePty(): NodePty {
+  if (!nodePtyModule) nodePtyModule = require("node-pty") as NodePty;
+  return nodePtyModule;
+}
 
 export class TerminalError extends Error {
   readonly code: string;
@@ -23,6 +33,7 @@ export interface TerminalStoreOptions {
   maxOutputChunks?: number;
   maxOutputAgeMs?: number;
   maxPendingWriteBytes?: number;
+  writeTimeoutMs?: number;
   maxSessions?: number;
 }
 
@@ -91,13 +102,47 @@ interface InternalChunk extends OutputChunk {
   receivedAt: number;
 }
 
+interface Deferred<T> {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (reason?: unknown) => void;
+}
+
+interface PendingWrite {
+  text: string;
+  bytes: number;
+  deadline: number;
+  deferred: Deferred<void>;
+  settled: boolean;
+}
+
+interface ConPtyInputSocket {
+  write(data: string, callback?: (error?: Error | null) => void): boolean;
+  on(event: "error", listener: (error: unknown) => void): unknown;
+  removeListener(event: "error", listener: (error: unknown) => void): unknown;
+  readonly writableLength?: number;
+}
+
+interface ActiveWriteAttempt {
+  pending: PendingWrite;
+  finish: (error?: unknown) => void;
+}
+
 interface InternalSession extends SessionInfo {
-  pty: import("node-pty").IPty;
+  pty: IPty;
+  inputSocket?: ConPtyInputSocket;
+  removeInputSocketErrorListener?: () => void;
   chunks: InternalChunk[];
   ready: Promise<void>;
   isReady: boolean;
-  pendingWrites: string[];
+  pendingWrites: PendingWrite[];
   pendingWriteBytes: number;
+  writeFlushTimer?: NodeJS.Timeout;
+  writeDeadlineTimer?: NodeJS.Timeout;
+  writeFlushing: boolean;
+  activeWrite?: ActiveWriteAttempt;
+  writeError?: TerminalError;
+  knownDescendants: number[];
   markReady: () => void;
   operationTail: Promise<void>;
   closing: boolean;
@@ -111,6 +156,7 @@ const DEFAULT_MAX_OUTPUT_BYTES = 1024 * 1024;
 const DEFAULT_MAX_OUTPUT_CHUNKS = 4096;
 const DEFAULT_MAX_OUTPUT_AGE_MS = 10 * 60 * 1000;
 const DEFAULT_MAX_PENDING_WRITE_BYTES = 1024 * 1024;
+const DEFAULT_WRITE_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_SESSIONS = 12;
 const MIN_COLS = 20;
 const MAX_COLS = 500;
@@ -119,6 +165,7 @@ const MAX_ROWS = 200;
 const CLOSE_GRACE_MS = 1_500;
 const CLOSE_FORCE_MS = 1_000;
 const KILL_TIMEOUT_MS = 5_000;
+const WRITE_RETRY_MS = 10;
 
 const ENV_ALLOWLIST = new Set([
   "path",
@@ -162,14 +209,59 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function defaultShell(): string {
-  if (process.platform === "win32") {
-    const configured = process.env.ZCODE_TERMINAL_SHELL?.trim();
-    if (configured) return configured;
-    const pwshPath = "C:\\Program Files\\PowerShell\\7\\pwsh.exe";
-    return existsSync(pwshPath) ? pwshPath : "pwsh";
+function createDeferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
+
+function assertWindowsPlatform(): void {
+  if (process.platform !== "win32") {
+    throw new TerminalError(
+      "unsupported_platform",
+      "unsupported_platform: Persistent terminal sessions are supported only on Windows (win32) with ConPTY.",
+    );
   }
-  return process.env.SHELL || "/bin/bash";
+}
+
+function isRetryableWriteError(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  return code === "EAGAIN" || code === "EWOULDBLOCK";
+}
+
+function asWriteError(error: unknown): TerminalError {
+  if (error instanceof TerminalError) return error;
+  const message = error instanceof Error ? error.message : String(error);
+  return new TerminalError("write_failed", `ConPTY input write failed: ${message}`);
+}
+
+function getConPtyInputSocket(pty: IPty): ConPtyInputSocket {
+  const candidate = (pty as unknown as { _agent?: { inSocket?: unknown } })._agent?.inSocket as
+    | Partial<ConPtyInputSocket>
+    | undefined;
+  if (
+    !candidate
+    || typeof candidate.write !== "function"
+    || typeof candidate.on !== "function"
+    || typeof candidate.removeListener !== "function"
+  ) {
+    throw new TerminalError(
+      "unsupported_pty_backend",
+      "node-pty 1.1.0 ConPTY input socket is unavailable; refusing to fall back to IPty.write.",
+    );
+  }
+  return candidate as ConPtyInputSocket;
+}
+
+function defaultShell(): string {
+  const configured = process.env.ZCODE_TERMINAL_SHELL?.trim();
+  if (configured) return configured;
+  const pwshPath = "C:\\Program Files\\PowerShell\\7\\pwsh.exe";
+  return existsSync(pwshPath) ? pwshPath : "pwsh";
 }
 
 function shellName(shell: string): string {
@@ -178,7 +270,7 @@ function shellName(shell: string): string {
 
 function isExecutable(path: string): boolean {
   try {
-    accessSync(path, process.platform === "win32" ? constants.F_OK : constants.X_OK);
+    accessSync(path, constants.F_OK);
     return true;
   } catch {
     return false;
@@ -189,7 +281,7 @@ function isExecutable(path: string): boolean {
  * Windows spawns the shell through `CreateProcess`, which never expands a bare
  * command name into an executable: `pwsh` fails with "File not found" while
  * `pwsh.exe` resolves. Resolve bare commands to a concrete executable before
- * spawning, and reject missing shells consistently on every platform.
+ * spawning.
  */
 function findShellExecutable(shell: string): string | null {
   const command = shell.trim();
@@ -198,9 +290,7 @@ function findShellExecutable(shell: string): string | null {
     const absolute = isAbsolute(command) ? command : resolve(process.cwd(), command);
     return isExecutable(absolute) ? absolute : null;
   }
-  const extensions = process.platform === "win32"
-    ? (process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean)
-    : [];
+  const extensions = (process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean);
   const names = [command, ...extensions.map((extension) => `${command}${extension.toLowerCase()}`)];
   for (const directory of (process.env.PATH ?? "").split(delimiter).filter(Boolean)) {
     for (const name of names) {
@@ -216,7 +306,7 @@ function resolveShellExecutable(shell: string): string {
 }
 
 function validateShell(shell: string): void {
-  if (process.platform === "win32" && (shellName(shell) === "powershell" || shellName(shell) === "powershell.exe")) {
+  if (shellName(shell) === "powershell" || shellName(shell) === "powershell.exe") {
     throw new TerminalError("unsupported_shell", "Windows PowerShell 5.1 is not supported. Use PowerShell 7 (pwsh.exe).");
   }
 }
@@ -259,105 +349,76 @@ function tailLines(text: string, count: number): string {
   return lines.slice(-count).join("");
 }
 
-function wrapCommand(shell: string, command: string, marker: string): { text: string; capturesExitCode: boolean } {
+function wrapCommand(
+  shell: string,
+  command: string,
+  beginMarker: string,
+  marker: string,
+): { text: string; capturesExitCode: boolean } {
   if (command.includes("\n") || command.includes("\r")) return { text: command, capturesExitCode: false };
   const name = shellName(shell);
   if (name === "pwsh" || name === "pwsh.exe") {
     return {
       capturesExitCode: true,
-      text: `$__superTerminalPreviousExitCode = $LASTEXITCODE; $global:LASTEXITCODE = $null; ${command}; $__superTerminalCode = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } elseif ($?) { 0 } else { 1 }; Write-Output ([Environment]::NewLine + "${marker}:" + $__superTerminalCode); $global:LASTEXITCODE = $__superTerminalPreviousExitCode; Remove-Variable __superTerminalPreviousExitCode,__superTerminalCode -ErrorAction SilentlyContinue`,
+      text: `$__superTerminalPreviousExitCode = $LASTEXITCODE; $global:LASTEXITCODE = $null; Write-Output ([Environment]::NewLine + "${beginMarker}"); ${command}; $__superTerminalCode = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } elseif ($?) { 0 } else { 1 }; Write-Output ([Environment]::NewLine + "${marker}:" + $__superTerminalCode); $global:LASTEXITCODE = $__superTerminalPreviousExitCode; Remove-Variable __superTerminalPreviousExitCode,__superTerminalCode -ErrorAction SilentlyContinue`,
     };
   }
-  if (name === "bash" || name === "sh" || name === "zsh") {
+  if (
+    name === "bash" || name === "bash.exe"
+    || name === "sh" || name === "sh.exe"
+    || name === "zsh" || name === "zsh.exe"
+  ) {
     return {
       capturesExitCode: true,
-      text: `${command}; __super_terminal_code=$?; printf '\\n${marker}:%s\\n' "$__super_terminal_code"; unset __super_terminal_code`,
+      text: `__super_terminal_previous_status=$?; printf '\\n%s\\n' "${beginMarker}"; (exit "$__super_terminal_previous_status"); ${command}; __super_terminal_code=$?; printf '\\n${marker}:%s\\n' "$__super_terminal_code"; unset __super_terminal_code __super_terminal_previous_status`,
     };
   }
   return { text: command, capturesExitCode: false };
 }
 
-function stripInternalCommandEcho(text: string, marker: string): string {
+function stripInternalMarker(text: string, marker: string): string {
   return text
     .split(/(?<=\n)/)
-    .filter((line) => !line.includes(marker) && !line.includes("__superTerminal") && !line.includes("__super_terminal_code"))
+    .filter((line) => !line.includes(marker))
     .join("");
 }
 
 function extractExitCode(
   output: string,
   marker: string,
+  beginMarker: string,
   echoedCommand: string,
 ): { output: string; exitCode: number | null; known: boolean } {
-  const clean = stripVTControlCharacters(output).split(echoedCommand).join("");
-  const match = new RegExp(`\\n?${marker}:(-?\\d+)\\r?\\n?`).exec(clean);
-  if (!match) return { output: stripInternalCommandEcho(clean, marker), exitCode: null, known: false };
+  const clean = stripVTControlCharacters(output);
+  const markerPattern = `\\n?${marker}:(-?\\d+)\\r?\\n?`;
+  const match = new RegExp(markerPattern).exec(clean);
+  if (match) {
+    // PSReadLine can redraw the current command and predictions from history
+    // after the first complete echo. The shell-written begin marker is the
+    // stable boundary between all terminal echo and the real command output.
+    const beginIndex = clean.lastIndexOf(beginMarker, match.index);
+    if (beginIndex >= 0) {
+      const commandOutput = clean
+        .slice(beginIndex + beginMarker.length)
+        .replace(/^\r?\n/, "");
+      return {
+        output: stripInternalMarker(commandOutput.replace(new RegExp(markerPattern), ""), marker),
+        exitCode: Number(match[1]),
+        known: true,
+      };
+    }
+  }
+
+  // Fallback for shells or output shapes that do not emit the begin marker.
+  const echoIndex = clean.lastIndexOf(echoedCommand);
+  const commandOutput = echoIndex >= 0 ? clean.slice(echoIndex + echoedCommand.length) : clean;
+  const fallbackMatch = new RegExp(markerPattern).exec(commandOutput);
+  if (!fallbackMatch) return { output: stripInternalMarker(commandOutput, marker), exitCode: null, known: false };
   return {
-    output: stripInternalCommandEcho(clean.replace(new RegExp(`\\n?${marker}:-?\\d+\\r?\\n?`), ""), marker),
-    exitCode: Number(match[1]),
+    output: stripInternalMarker(commandOutput.replace(new RegExp(markerPattern), ""), marker),
+    exitCode: Number(fallbackMatch[1]),
     known: true,
   };
-}
-
-function signalProcessTree(pid: number, signal: NodeJS.Signals): boolean {
-  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
-  let signaled = false;
-  try {
-    process.kill(-pid, signal);
-    signaled = true;
-  } catch {
-    // The shell may not be a process-group leader on every Unix platform.
-  }
-  try {
-    process.kill(pid, signal);
-    return true;
-  } catch {
-    return signaled;
-  }
-}
-
-function listUnixDescendants(pid: number): number[] {
-  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return [];
-  try {
-    const output = execFileSync("ps", ["-A", "-o", "pid=,ppid="], {
-      encoding: "utf8",
-      windowsHide: true,
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-    const children = new Map<number, number[]>();
-    for (const line of output.split(/\r?\n/)) {
-      const match = /^\s*(\d+)\s+(\d+)\s*$/.exec(line);
-      if (!match) continue;
-      const childPid = Number(match[1]);
-      const parentPid = Number(match[2]);
-      const siblings = children.get(parentPid) || [];
-      siblings.push(childPid);
-      children.set(parentPid, siblings);
-    }
-    const descendants: number[] = [];
-    const queue = [pid];
-    while (queue.length) {
-      const parent = queue.shift()!;
-      for (const child of children.get(parent) || []) {
-        descendants.push(child);
-        queue.push(child);
-      }
-    }
-    return descendants;
-  } catch {
-    return [];
-  }
-}
-
-function signalUnixTree(pid: number, signal: NodeJS.Signals, descendants: number[]): void {
-  for (const child of [...descendants].reverse()) {
-    try {
-      process.kill(child, signal);
-    } catch {
-      // The child may already have exited.
-    }
-  }
-  signalProcessTree(pid, signal);
 }
 
 function listWindowsDescendants(pid: number): number[] {
@@ -371,7 +432,7 @@ function listWindowsDescendants(pid: number): number[] {
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        "Get-Process | ForEach-Object { try { $p = $_; if ($p.Parent) { [pscustomobject]@{ ProcessId = $p.Id; ParentProcessId = $p.Parent.Id } } } catch {} } | ConvertTo-Json -Compress",
+        "$parentIds = @{}; Get-CimInstance Win32_Process | ForEach-Object { $parentIds[[int]$_.ProcessId] = [int]$_.ParentProcessId }; Get-Process | ForEach-Object { if ($parentIds.ContainsKey([int]$_.Id)) { [pscustomobject]@{ ProcessId = $_.Id; ParentProcessId = $parentIds[[int]$_.Id] } } } | ConvertTo-Json -Compress",
       ],
       {
         encoding: "utf8",
@@ -406,8 +467,15 @@ function listWindowsDescendants(pid: number): number[] {
   }
 }
 
-function killWindowsTree(pid: number, descendants: number[] = []): Promise<void> {
-  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return Promise.resolve();
+function collectWindowsDescendants(roots: number[]): number[] {
+  const descendants = new Set<number>();
+  for (const root of roots) {
+    for (const pid of listWindowsDescendants(root)) descendants.add(pid);
+  }
+  return [...descendants];
+}
+
+function killWindowsDescendants(descendants: number[]): void {
   for (const child of [...descendants].reverse()) {
     try {
       process.kill(child);
@@ -415,6 +483,24 @@ function killWindowsTree(pid: number, descendants: number[] = []): Promise<void>
       // The child may already have exited.
     }
   }
+}
+
+function isProcessRunning(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== "ESRCH";
+  }
+}
+
+function killWindowsTree(pid: number, descendants: number[] = []): Promise<void> {
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) {
+    killWindowsDescendants(descendants);
+    return Promise.resolve();
+  }
+  killWindowsDescendants(descendants);
   return new Promise((resolve) => {
     const child = spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
       windowsHide: true,
@@ -443,6 +529,7 @@ export class TerminalStore {
   private nextSessionNumber = 1;
 
   constructor(options: TerminalStoreOptions) {
+    assertWindowsPlatform();
     const shell = resolveShellExecutable(options.shell || defaultShell());
     validateShell(shell);
     this.options = {
@@ -460,6 +547,7 @@ export class TerminalStore {
         16 * 1024 * 1024,
         "maxPendingWriteBytes",
       ),
+      writeTimeoutMs: boundedInteger(options.writeTimeoutMs, DEFAULT_WRITE_TIMEOUT_MS, 1, 120_000, "writeTimeoutMs"),
       maxSessions: boundedInteger(options.maxSessions, DEFAULT_MAX_SESSIONS, 1, 64, "maxSessions"),
     };
   }
@@ -474,14 +562,13 @@ export class TerminalStore {
   }
 
   create(input: CreateSessionInput = {}): SessionInfo {
+    assertWindowsPlatform();
     if (this.sessions.size >= this.options.maxSessions) {
       const oldestExited = [...this.sessions.values()]
         .filter((session) => session.status === "exited")
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
       if (oldestExited) {
-        this.sessions.delete(oldestExited.id);
-        oldestExited.resolveExited();
-        this.changed();
+        this.disposeExitedSession(oldestExited);
       } else {
         throw new TerminalError("session_limit", `At most ${this.options.maxSessions} terminal sessions can be open.`);
       }
@@ -501,19 +588,31 @@ export class TerminalStore {
     if (!findShellExecutable(this.options.shell)) {
       throw new TerminalError("spawn_failed", `Could not resolve shell executable: ${this.options.shell}`);
     }
-    let pty: import("node-pty").IPty;
+    let pty: IPty;
     try {
-      pty = nodePty.spawn(this.options.shell, this.options.args, {
+      pty = loadNodePty().spawn(this.options.shell, this.options.args, {
         name: "xterm-256color",
         cols,
         rows,
         cwd,
         env: terminalEnvironment(this.options.env),
-        useConpty: process.platform === "win32",
+        useConpty: true,
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       throw new TerminalError("spawn_failed", `Could not start ${this.options.shell}: ${message}`);
+    }
+
+    let inputSocket: ConPtyInputSocket;
+    try {
+      inputSocket = getConPtyInputSocket(pty);
+    } catch (error) {
+      try {
+        pty.kill();
+      } catch {
+        // Best-effort cleanup for an unsupported node-pty backend.
+      }
+      throw error;
     }
 
     let resolveReady!: () => void;
@@ -540,11 +639,14 @@ export class TerminalStore {
       outputChunks: 0,
       sequence: 0,
       pty,
+      inputSocket,
       chunks: [],
       ready,
       isReady: false,
       pendingWrites: [],
       pendingWriteBytes: 0,
+      writeFlushing: false,
+      knownDescendants: [],
       markReady: () => undefined,
       operationTail: Promise.resolve(),
       closing: false,
@@ -555,16 +657,34 @@ export class TerminalStore {
 
     this.sessions.set(id, session);
     this.activeId = id;
+    const onInputSocketError = (error: unknown) => {
+      const current = this.sessions.get(id);
+      if (!current || current.closing) return;
+      if (current.activeWrite) {
+        current.activeWrite.finish(error);
+      } else if (isRetryableWriteError(error)) {
+        if (current.pendingWrites.length > 0) this.scheduleWriteRetry(current);
+      } else {
+        this.failPendingWrites(current, asWriteError(error));
+      }
+    };
+    inputSocket.on("error", onInputSocketError);
+    session.removeInputSocketErrorListener = () => inputSocket.removeListener("error", onInputSocketError);
     let readyTimer: NodeJS.Timeout | undefined;
     const markReady = () => {
       if (session.isReady) return;
       session.isReady = true;
       if (readyTimer) clearTimeout(readyTimer);
-      if (this.sessions.has(id) && !session.closing) {
-        for (const pending of session.pendingWrites) session.pty.write(pending);
+      if (this.sessions.has(id) && !session.closing && session.status === "running") {
+        this.flushPendingWrites(session);
+      } else {
+        this.rejectPendingWrites(
+          session,
+          session.closing
+            ? new TerminalError("session_closing", `Terminal session ${session.name} is closing.`)
+            : new TerminalError("session_exited", `Terminal session ${session.name} has exited.`),
+        );
       }
-      session.pendingWrites.length = 0;
-      session.pendingWriteBytes = 0;
       if (this.sessions.has(id)) this.changed();
       resolveReady();
     };
@@ -585,10 +705,17 @@ export class TerminalStore {
     pty.onExit(({ exitCode, signal }) => {
       const current = this.sessions.get(id);
       if (current) {
+        current.knownDescendants = [
+          ...new Set([...current.knownDescendants, ...listWindowsDescendants(current.pty.pid)]),
+        ];
         current.status = "exited";
         current.exitCode = exitCode ?? null;
         current.signal = signal ?? null;
         current.updatedAt = new Date().toISOString();
+        this.rejectPendingWrites(
+          current,
+          new TerminalError("session_exited", `Terminal session ${current.name} has exited.`),
+        );
         this.changed();
       }
       markReady();
@@ -676,14 +803,21 @@ export class TerminalStore {
       if (session.closing) throw new TerminalError("session_closing", `Terminal session ${session.name} is closing.`);
       await session.ready;
       const commandId = crypto.randomUUID();
-      const marker = `__SUPER_TERMINAL_${commandId.replaceAll("-", "_")}__`;
-      const wrapped = wrapCommand(session.shell, command, marker);
+      const markerId = commandId.replaceAll("-", "_");
+      const marker = `__SUPER_TERMINAL_${markerId}__`;
+      const beginMarker = `__SUPER_TERMINAL_BEGIN_${markerId}__`;
+      const wrapped = wrapCommand(session.shell, command, beginMarker, marker);
       const startedAt = new Date().toISOString();
       const since = session.sequence;
-      this.writeNow(session, wrapped.text, true);
-      const { result, completion: waitedCompletion } = await this.waitForQuietState(sessionId, { since, timeoutMs, quietMs });
+      await this.writeNow(session, wrapped.text, true);
+      const { result, completion: waitedCompletion } = await this.waitForQuietState(sessionId, {
+        since,
+        timeoutMs,
+        quietMs,
+        marker: wrapped.capturesExitCode ? marker : undefined,
+      });
       const captured = wrapped.capturesExitCode
-        ? extractExitCode(this.read(sessionId, { since, raw: true }).output, marker, wrapped.text)
+        ? extractExitCode(this.read(sessionId, { since, raw: true }).output, marker, beginMarker, wrapped.text)
         : { output: result.output, exitCode: null, known: false };
       const completion: RunCompletion = captured.known ? "quiet" : waitedCompletion;
       return {
@@ -716,7 +850,6 @@ export class TerminalStore {
 
   closeAll(): Promise<void> {
     const sessions = [...this.sessions.values()];
-    for (const session of sessions) session.closing = true;
     return Promise.all(sessions.map((session) => this.closeSession(session))).then(() => {
       this.activeId = null;
       this.changed();
@@ -729,27 +862,184 @@ export class TerminalStore {
     return result;
   }
 
-  private writeNow(session: InternalSession, input: string, submit: boolean): SessionInfo {
+  private async writeNow(session: InternalSession, input: string, submit: boolean): Promise<SessionInfo> {
     if (session.closing) throw new TerminalError("session_closing", `Terminal session ${session.name} is closing.`);
     if (session.status !== "running") {
       throw new TerminalError("session_exited", `Terminal session ${session.name} has exited.`);
     }
+    if (session.writeError) throw session.writeError;
     const data = submit ? `${input}\r` : input;
     const bytes = Buffer.byteLength(data, "utf8");
     if (bytes > this.options.maxPendingWriteBytes) {
       throw new TerminalError("write_too_large", `Write exceeds the ${this.options.maxPendingWriteBytes} byte limit.`);
     }
-    if (!session.isReady && session.pendingWriteBytes + bytes > this.options.maxPendingWriteBytes) {
+    if (session.pendingWriteBytes + bytes > this.options.maxPendingWriteBytes) {
       throw new TerminalError("write_queue_limit", "Pending terminal writes exceed the configured byte limit.");
     }
-    if (session.isReady) session.pty.write(data);
-    else {
-      session.pendingWrites.push(data);
-      session.pendingWriteBytes += bytes;
-    }
+
+    const pending: PendingWrite = {
+      text: data,
+      bytes,
+      deadline: Date.now() + this.options.writeTimeoutMs,
+      deferred: createDeferred<void>(),
+      settled: false,
+    };
+    session.pendingWrites.push(pending);
+    session.pendingWriteBytes += bytes;
     session.updatedAt = new Date().toISOString();
     this.changed();
+    this.scheduleWriteDeadline(session);
+    this.flushPendingWrites(session);
+    await pending.deferred.promise;
     return this.info(session);
+  }
+
+  private flushPendingWrites(session: InternalSession): void {
+    if (
+      session.writeFlushing
+      || session.closing
+      || session.writeError
+      || !session.isReady
+      || session.status !== "running"
+      || !session.inputSocket
+    ) {
+      return;
+    }
+    const pending = session.pendingWrites[0];
+    if (!pending || pending.settled) return;
+    if (Date.now() >= pending.deadline) {
+      this.failPendingWrites(session, this.writeTimeoutError());
+      return;
+    }
+    if (session.writeFlushTimer) {
+      clearTimeout(session.writeFlushTimer);
+      session.writeFlushTimer = undefined;
+    }
+
+    session.writeFlushing = true;
+    let finished = false;
+    const attempt: ActiveWriteAttempt = {
+      pending,
+      finish: (error?: unknown) => {
+        if (finished) return;
+        finished = true;
+        if (session.activeWrite === attempt) session.activeWrite = undefined;
+        session.writeFlushing = false;
+        if (pending.settled || session.pendingWrites[0] !== pending) return;
+        if (session.closing) {
+          this.cancelPendingWrites(session);
+          return;
+        }
+        if (error !== undefined && error !== null) {
+          if (isRetryableWriteError(error)) {
+            // ConPTY reports EAGAIN/EWOULDBLOCK before accepting the chunk, so
+            // retrying the complete payload does not duplicate a partial write.
+            this.scheduleWriteRetry(session);
+            return;
+          }
+          this.failPendingWrites(session, asWriteError(error));
+          return;
+        }
+        this.completePendingWrite(session, pending);
+        queueMicrotask(() => this.flushPendingWrites(session));
+      },
+    };
+    session.activeWrite = attempt;
+    try {
+      session.inputSocket.write(pending.text, (error) => attempt.finish(error));
+    } catch (error) {
+      attempt.finish(error);
+    }
+  }
+
+  private scheduleWriteRetry(session: InternalSession): void {
+    if (session.writeFlushTimer) clearTimeout(session.writeFlushTimer);
+    session.writeFlushTimer = setTimeout(() => {
+      session.writeFlushTimer = undefined;
+      if (session.closing || session.writeError) return;
+      if (session.status !== "running") {
+        this.rejectPendingWrites(
+          session,
+          new TerminalError("session_exited", `Terminal session ${session.name} has exited.`),
+        );
+        return;
+      }
+      this.flushPendingWrites(session);
+    }, WRITE_RETRY_MS);
+  }
+
+  private writeTimeoutError(): TerminalError {
+    return new TerminalError(
+      "write_timeout",
+      `ConPTY input write timed out after ${this.options.writeTimeoutMs} ms.`,
+    );
+  }
+
+  private scheduleWriteDeadline(session: InternalSession): void {
+    if (session.writeDeadlineTimer) {
+      clearTimeout(session.writeDeadlineTimer);
+      session.writeDeadlineTimer = undefined;
+    }
+    const pending = session.pendingWrites[0];
+    if (!pending || pending.settled || session.closing || session.writeError || session.status !== "running") return;
+    const remaining = pending.deadline - Date.now();
+    if (remaining <= 0) {
+      this.failPendingWrites(session, this.writeTimeoutError());
+      return;
+    }
+    session.writeDeadlineTimer = setTimeout(() => {
+      session.writeDeadlineTimer = undefined;
+      const current = session.pendingWrites[0];
+      if (!current || current.settled) return;
+      this.failPendingWrites(session, this.writeTimeoutError());
+    }, remaining);
+    session.writeDeadlineTimer.unref?.();
+  }
+
+  private completePendingWrite(session: InternalSession, pending: PendingWrite): void {
+    if (pending.settled) return;
+    pending.settled = true;
+    session.pendingWrites.shift();
+    session.pendingWriteBytes -= pending.bytes;
+    pending.deferred.resolve();
+    session.updatedAt = new Date().toISOString();
+    this.scheduleWriteDeadline(session);
+    this.changed();
+  }
+
+  private rejectPendingWrites(session: InternalSession, error: Error): void {
+    if (session.writeFlushTimer) {
+      clearTimeout(session.writeFlushTimer);
+      session.writeFlushTimer = undefined;
+    }
+    if (session.writeDeadlineTimer) {
+      clearTimeout(session.writeDeadlineTimer);
+      session.writeDeadlineTimer = undefined;
+    }
+    session.activeWrite = undefined;
+    session.writeFlushing = false;
+    const pendingWrites = session.pendingWrites;
+    session.pendingWrites = [];
+    session.pendingWriteBytes = 0;
+    for (const pending of pendingWrites) {
+      if (pending.settled) continue;
+      pending.settled = true;
+      pending.deferred.reject(error);
+    }
+  }
+
+  private failPendingWrites(session: InternalSession, error: TerminalError): void {
+    if (session.writeError) return;
+    session.writeError = error;
+    this.rejectPendingWrites(session, error);
+    this.changed();
+  }
+
+  private cancelPendingWrites(session: InternalSession): void {
+    this.rejectPendingWrites(
+      session,
+      new TerminalError("session_closing", `Terminal session ${session.name} is closing.`),
+    );
   }
 
   private resizeNow(session: InternalSession, cols: number, rows: number): SessionInfo {
@@ -766,7 +1056,7 @@ export class TerminalStore {
 
   private async waitForQuietState(
     sessionId: string,
-    options: { since?: number; timeoutMs: number; quietMs: number },
+    options: { since?: number; timeoutMs: number; quietMs: number; marker?: string },
   ): Promise<{ result: ReadSessionResult; completion: RunCompletion }> {
     const session = this.require(sessionId);
     await session.ready;
@@ -793,7 +1083,13 @@ export class TerminalStore {
         lastSequence = current.sequence;
         lastChange = Date.now();
       }
-      if (Date.now() - lastChange >= quietMs) {
+      if (options.marker) {
+        const output = this.read(sessionId, { since, raw: true }).output;
+        if (new RegExp(`${options.marker}:-?\\d+`).test(output)) {
+          completion = "quiet";
+          break;
+        }
+      } else if (Date.now() - lastChange >= quietMs) {
         completion = "quiet";
         break;
       }
@@ -805,41 +1101,84 @@ export class TerminalStore {
   private closeSession(session: InternalSession): Promise<void> {
     if (session.closePromise) return session.closePromise;
     session.closing = true;
+    this.cancelPendingWrites(session);
     session.closePromise = this.enqueue(session, () => this.closeNow(session));
     return session.closePromise;
   }
 
   private async closeNow(session: InternalSession): Promise<void> {
     session.markReady();
-    if (session.status === "running") {
-      const descendants = process.platform === "win32"
-        ? listWindowsDescendants(session.pty.pid)
-        : listUnixDescendants(session.pty.pid);
-      if (process.platform === "win32") {
-        await killWindowsTree(session.pty.pid, descendants);
-      } else {
-        signalUnixTree(session.pty.pid, "SIGTERM", descendants);
-      }
-      try {
-        session.pty.kill();
-      } catch {
-        // The process may already have exited between the status check and kill.
+    const shellWasRunning = session.status === "running";
+    const descendants = shellWasRunning
+      ? [...new Set([...session.knownDescendants, ...listWindowsDescendants(session.pty.pid)])]
+      : [...new Set([...session.knownDescendants, ...collectWindowsDescendants(session.knownDescendants)])];
+    session.knownDescendants = descendants;
+    if (shellWasRunning) {
+      await killWindowsTree(session.pty.pid, descendants);
+      // taskkill normally terminates the shell already. Calling IPty.kill()
+      // afterward makes node-pty fork a console-list agent for a dead PID,
+      // which fails with AttachConsole on Windows.
+      if (session.pty.pid <= 0 || isProcessRunning(session.pty.pid)) {
+        try {
+          session.pty.kill();
+        } catch {
+          // The process may already have exited between the status check and kill.
+        }
       }
       const exited = await Promise.race([
         session.exited.then(() => true),
         delay(CLOSE_GRACE_MS).then(() => false),
       ]);
       if (!exited) {
-        if (process.platform === "win32") await killWindowsTree(session.pty.pid, descendants);
-        else signalUnixTree(session.pty.pid, "SIGKILL", descendants);
-        try {
-          session.pty.kill();
-        } catch {
-          // Best-effort forced shutdown.
+        const refreshed = [
+          ...new Set([
+            ...descendants,
+            ...listWindowsDescendants(session.pty.pid),
+            ...collectWindowsDescendants(descendants),
+          ]),
+        ];
+        session.knownDescendants = refreshed;
+        await killWindowsTree(session.pty.pid, refreshed);
+        if (session.pty.pid <= 0 || isProcessRunning(session.pty.pid)) {
+          try {
+            session.pty.kill();
+          } catch {
+            // Best-effort forced shutdown.
+          }
         }
         await Promise.race([session.exited, delay(CLOSE_FORCE_MS)]);
       }
+    } else {
+      this.disposeExitedSession(session, descendants);
+      return;
     }
+    session.removeInputSocketErrorListener?.();
+    session.removeInputSocketErrorListener = undefined;
+    session.inputSocket = undefined;
+    session.resolveExited();
+    if (this.sessions.get(session.id) === session) this.sessions.delete(session.id);
+    if (this.activeId === session.id) this.activeId = this.list()[0]?.id || null;
+    this.changed();
+  }
+
+  private disposeExitedSession(
+    session: InternalSession,
+    descendants = [
+      ...new Set([...session.knownDescendants, ...collectWindowsDescendants(session.knownDescendants)]),
+    ],
+  ): void {
+    if (this.sessions.get(session.id) !== session) return;
+    session.markReady();
+    session.closing = true;
+    this.rejectPendingWrites(
+      session,
+      new TerminalError("session_exited", `Terminal session ${session.name} has exited.`),
+    );
+    session.knownDescendants = descendants;
+    killWindowsDescendants(descendants);
+    session.removeInputSocketErrorListener?.();
+    session.removeInputSocketErrorListener = undefined;
+    session.inputSocket = undefined;
     session.resolveExited();
     if (this.sessions.get(session.id) === session) this.sessions.delete(session.id);
     if (this.activeId === session.id) this.activeId = this.list()[0]?.id || null;

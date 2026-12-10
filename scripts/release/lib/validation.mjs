@@ -18,6 +18,10 @@ import {
   validateMitLicense,
 } from "./release.mjs";
 import { checkPluginVersion } from "../set-version.mjs";
+import {
+  validateGeneratedServer,
+  validateWindowsNodePty,
+} from "./windows-runtime.mjs";
 
 export async function validateSource(tag, options = {}) {
   const root = options.root || repoRoot;
@@ -63,6 +67,8 @@ export async function validateSource(tag, options = {}) {
 }
 
 export async function validatePluginBuild(pluginRoot, expected) {
+  assertEqual(expected.platform, "win32", "plugin build platform");
+  assertEqual(expected.arch, "x64", "plugin build architecture");
   const build = await readJson(join(pluginRoot, "BUILD.json"));
   assertEqual(build.schemaVersion, 1, "BUILD.json schemaVersion");
   assertEqual(build.plugin, "zcode-persistent-terminal", "BUILD.json plugin");
@@ -89,6 +95,7 @@ export async function validatePluginBuild(pluginRoot, expected) {
 
   const license = await readFile(join(pluginRoot, "LICENSE"), "utf8");
   assertOk(license.includes("MIT License"), "Plugin archive must include the MIT LICENSE");
+  await validateWindowsNodePty(pluginRoot, { arch: expected.arch });
   return build;
 }
 
@@ -97,6 +104,7 @@ export async function validateBuild(tag, options = {}) {
   const source = await validateSource(tag, { root, requireTag: options.requireTag });
   const currentPlatform = options.platform || process.platform;
   const currentArch = options.arch || process.arch;
+  assertEqual(currentArch, "x64", "release architecture");
   const expected = {
     version: source.version,
     gitCommit: source.gitCommit,
@@ -115,7 +123,8 @@ export async function validateBuild(tag, options = {}) {
   }
   const pluginRoot = options.pluginRoot || join(root, "plugins/zcode-persistent-terminal");
   const build = await validatePluginBuild(pluginRoot, expected);
-  const coreDist = await readFile(join(root, "packages/terminal-core/dist/server.mjs"), "utf8");
+  const coreDist = await validateGeneratedServer(join(root, "packages/terminal-core/dist/server.mjs"), "terminal-core");
   assertOk(coreDist.startsWith("#!/usr/bin/env node"), "terminal-core dist/server.mjs must retain its CLI shebang");
+  await validateGeneratedServer(join(pluginRoot, "runtime/server.mjs"), "zcode-persistent-terminal");
   return { source, build, expected };
 }

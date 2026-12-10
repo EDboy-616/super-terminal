@@ -6,13 +6,17 @@
 
 当前通过 **MCP stdio + TerminalStore 语义** 接入 Agent；ZCode 插件提供右侧面板的宿主参考实现。
 
+**操作系统支持范围仅 Windows + ConPTY，默认 PowerShell 7；macOS/Linux 待开发（当前不支持）。** MCP stdio 与工具契约保持协议无关，宿主参考实现不改变这一边界。
+
 **不是命令日志，也不是一次性 Shell——关闭面板、重连宿主，进程和输出都还在。**
 
 > 新 Agent 接入、gateway 映射、工具契约和测试分层见 [Agent 集成契约](docs/agent-integration.md)。
 
-![ZCode Plugin](https://img.shields.io/badge/ZCode-Plugin-0A84FF)
+![CI](https://github.com/EDboy-616/super-terminal/actions/workflows/ci.yml/badge.svg)
 ![Version](https://img.shields.io/badge/version-0.5.0--beta.1-2EA043)
-![Windows](https://img.shields.io/badge/Windows-x64%20%7C%20arm64-0078D6?logo=windows&logoColor=white)
+![License](https://img.shields.io/badge/license-MIT-3DA639)
+![Node](https://img.shields.io/badge/node-20%2B-339933?logo=node.js&logoColor=white)
+![Platforms](https://img.shields.io/badge/Windows%20%7C%20ConPTY-555555)
 ![PowerShell](https://img.shields.io/badge/PowerShell-7-5391FE?logo=powershell&logoColor=white)
 ![MCP Apps](https://img.shields.io/badge/MCP-Apps-8B5CF6)
 
@@ -41,9 +45,9 @@ Agent 可以执行命令，但普通工具调用通常缺少一个**持续存在
 | 能力 | 说明 |
 | --- | --- |
 | 🖥️ **右侧终端面板** | 基于 MCP Apps 与 xterm.js，可手动或由 Agent 自动激活 |
-| ⚡ **真正 PTY** | 不是 `stdout` 管道模拟，支持 ANSI、光标和交互式程序 |
+| ⚡ **真正 ConPTY** | 不是 `stdout` 管道模拟，支持 ANSI、光标和交互式程序 |
 | 🧠 **Agent 可控** | 创建、切换、写入、执行、读取和关闭会话；面板视口同步 PTY 尺寸 |
-| 🔁 **会话持久** | 面板重连后保留进程、工作目录与输出历史 |
+| 🔁 **会话持久** | MCP 服务进程存活期间，面板重连后保留进程、工作目录与输出历史 |
 | 🗂️ **多会话** | 每个会话拥有独立 PTY、目录和滚动缓冲区 |
 | 📡 **增量读取** | 通过输出序号只拉取新内容，避免重复上下文 |
 | 🗂️ **顶部会话标签** | Agent 多开终端后自动新增 01/02/03/04 标签并激活 |
@@ -55,8 +59,9 @@ Agent 可以执行命令，但普通工具调用通常缺少一个**持续存在
 | 📋 **剪贴板与复制** | 支持 OSC 52 安全写入、普通复制粘贴，以及富文本/纯文本 COPY |
 | 📊 **终端进度** | 支持 ConEmu OSC 9;4 进度状态并在底部状态栏显示 |
 | 🔎 **输出搜索** | `Ctrl+F` 或 FIND 打开搜索，支持全部高亮、结果计数与 Esc 关闭 |
-| 🪟 **PowerShell 7** | Windows 默认以 `pwsh -NoProfile -NoLogo` 启动 |
-| 📦 **开箱即用** | 提交构建产物与 node-pty 预编译文件，无需运行时下载 |
+| 🪟 **PowerShell 7** | Windows 默认以 `pwsh -NoProfile -NoLogo` 启动，拒绝 Windows PowerShell 5.1 |
+| 🐚 **Windows 自定义 Shell** | 通过 `--shell` 使用 Git Bash、MSYS2、Cygwin 等；保留 `bash/sh/zsh` 退出码包装与环境白名单 |
+| 📦 **开箱即用** | 提交构建产物与 Windows node-pty 预编译文件，无需运行时下载 |
 
 ## 🧩 工作方式
 
@@ -67,7 +72,7 @@ Agent 可以执行命令，但普通工具调用通常缺少一个**持续存在
                                                      └──────────┬───────────┘
                                                                 │ node-pty
                                                      ┌──────────▼───────────┐
-                                                     │ PowerShell 7 / POSIX │
+                                                     │ pwsh / 自定义 Shell     │
                                                      └──────────────────────┘
 
 ┌──────────────────────┐        ui://（仅 ZCode 参考实现）
@@ -150,45 +155,53 @@ Agent 可以执行命令，但普通工具调用通常缺少一个**持续存在
 
 ```text
 .
+├── .github/workflows/
+│   ├── ci.yml                  # Windows × Node 20/22/24 CI 门禁
+│   └── release.yml             # v* tag Windows x64 构建与 Release
 ├── docs/
-│   ├── agent-integration.md     # 协议无关 Agent 集成契约
-│   └── images/
-│       └── terminal-index-dark.png
-├── adapters/
-│   ├── claude-code/           # 可选的 Claude Code stdio 参考适配器
-│   ├── deep-harness/          # 可选的 DeepSeek Harness MCP Client 适配
-│   └── qoder/                 # 可选的 Qoder stdio 参考适配器
+│   ├── agent-integration.md    # 协议无关 Agent 集成契约
+│   ├── release.md              # 发布、校验与回滚流程
+│   └── images/terminal-index-dark.png
+├── adapters/                   # 可选参考适配器，不是唯一接入方式
+│   ├── claude-code/
+│   ├── deep-harness/
+│   └── qoder/
 ├── scripts/
 │   ├── setup-claude-code.mjs
 │   ├── setup-deep-harness.mjs
-│   └── setup-qoder.mjs
-├── plugin-src/
-│   └── zcode-persistent-terminal/
-│       ├── src/                 # TypeScript 服务端、PTY 会话与面板 UI
-│       ├── scripts/build.mjs    # 打包服务端、内联面板、整理运行时依赖
-│       ├── test/                # PTY 单元测试与 MCP 端到端冒烟测试
-│       └── package-lock.json
-├── packages/
-│   └── terminal-core/
-│       ├── src/                 # 便携 MCP 服务与多会话 PTY 核心
-│       ├── test/                # 四会话并发与 stdio 冒烟测试
-│       ├── scripts/build.mjs
-│       └── README.md            # 通用 MCP stdio 接入
+│   ├── setup-qoder.mjs
+│   ├── verify-integration-contract.mjs
+│   ├── verify-clean-install.mjs
+│   └── release/                # 版本、构建、归档与发布校验
+├── plugin-src/zcode-persistent-terminal/
+│   ├── src/                    # TypeScript 服务端、PTY 会话与面板 UI
+│   ├── scripts/                # 构建与 Windows 运行时打包
+│   ├── test/                   # PTY、颜色与 MCP smoke 测试
+│   ├── e2e/                    # Playwright 浏览器 E2E 与 mock host
+│   └── package-lock.json
+├── packages/terminal-core/
+│   ├── src/                    # Windows MCP stdio 服务与多会话 ConPTY 核心
+│   ├── test/                   # 并发、隔离、生命周期与 stdio smoke
+│   ├── scripts/                # 构建与 Windows 运行时打包
+│   └── README.md               # 通用 MCP stdio 接入
 ├── plugins/
-│   ├── marketplace.json         # 本地 ZCode 插件市场
+│   ├── marketplace.json        # 本地 ZCode 插件市场
 │   └── zcode-persistent-terminal/
-│       ├── .zcode-plugin/       # 插件清单与右侧面板声明
-│       ├── runtime/             # MCP 服务与 node-pty 运行时
-│       ├── ui/panel.html        # 自包含 xterm.js 面板
-│       └── licenses/            # 第三方许可
+│       ├── .zcode-plugin/      # 插件清单与右侧面板声明
+│       ├── runtime/            # MCP 服务与 node-pty 运行时
+│       ├── ui/panel.html       # 自包含 xterm.js 面板
+│       ├── BUILD.json          # 可复现构建元数据与文件哈希
+│       └── licenses/           # 第三方许可
+├── CHANGELOG.md
+├── LICENSE
 └── README.md
 ```
 
 > `runtime/node_modules/` 是刻意提交的**运行时分发依赖**，不是开发依赖。它保证安装后不需要执行 `npm install`。
 
-## 🧭 便携 MCP 核心
+## 🧭 MCP stdio 核心
 
-`packages/terminal-core/` 是不依赖 ZCode UI 的通用 MCP stdio 服务。它拥有唯一的 `TerminalStore`，管理多个并行 PTY 会话；当前稳定边界就是这套工具和会话语义。
+`packages/terminal-core/` 是 Windows 上不依赖 ZCode UI 的 MCP stdio 服务。它拥有唯一的 `TerminalStore`，管理多个并行 ConPTY 会话；当前稳定边界就是这套工具和会话语义，与具体 Agent 宿主无关。
 
 ```pwsh
 npm install -g .\packages\terminal-core
@@ -221,10 +234,10 @@ node scripts/setup-qoder.mjs --workspace "D:\Projects\demo" --scope local
 
 ## 💻 开发与构建
 
-需要 **Node.js 20+**。
+需要 **Windows + PowerShell 7 + Node.js 20+**。macOS/Linux 待开发（当前不支持）。
 
-```bash
-cd plugin-src/zcode-persistent-terminal
+```pwsh
+Set-Location plugin-src/zcode-persistent-terminal
 npm ci
 npm run check
 ```
@@ -236,12 +249,15 @@ npm --prefix packages/terminal-core run check
 node scripts/verify-integration-contract.mjs
 node scripts/verify-clean-install.mjs
 npm --prefix plugin-src/zcode-persistent-terminal/e2e ci
+Push-Location plugin-src/zcode-persistent-terminal/e2e
+npx --no-install playwright install chromium
+Pop-Location
 npm --prefix plugin-src/zcode-persistent-terminal/e2e test
 ```
 
-`packages/terminal-core` 的 `npm run check` 会依次执行 TypeScript 类型检查、真实 PowerShell PTY 单元测试、构建和 MCP stdio 端到端冒烟测试。ZCode 插件的 `npm run check` 额外覆盖面板构建与宿主相关测试。
+`packages/terminal-core` 的 `npm run check` 会依次执行 TypeScript 类型检查、真实 Windows ConPTY 单元测试、构建和 MCP stdio 端到端冒烟测试。ZCode 插件的 `npm run check` 额外覆盖面板构建与宿主相关测试。Windows-only CI 全量通过前，这些检查的状态均为 **待重新验证**。
 
-真实 Qoder / Claude Code / DSH Agent E2E 是可选验证，不是核心契约 smoke 的替代品，也不是发布门禁。
+真实 Qoder / Claude Code / DSH Agent E2E 是可选验证，不是核心契约 smoke 的替代品，也不是发布门禁；跳过表示未验证。
 
 构建结果输出到：
 
@@ -249,25 +265,26 @@ npm --prefix plugin-src/zcode-persistent-terminal/e2e test
 plugins/zcode-persistent-terminal/
 ```
 
+## 🚀 发布
+
+推送 `v*` tag 后，GitHub Actions 会在 **Windows x64** 上执行完整检查、构建和打包，并创建或更新 GitHub Release。发布产物包含 terminal-core tarball、ZCode 插件 zip、`windows-build.json`、聚合清单和 `SHA256SUMS`。macOS/Linux 待开发（当前不支持）。
+
+版本同步、来源校验、BUILD 哈希、Windows 归档校验和回滚步骤见 [发布工程](docs/release.md)。
+
 ## 🧪 验证状态
+
+Windows-only CI 全量通过前，验证状态统一为 **待重新验证**；旧验证记录不作为当前验收依据。
 
 | 检查项 | 状态 |
 | --- | --- |
-| TypeScript 类型检查 | ✅ 通过 |
-| 三平台 CI 矩阵 | ✅ 已配置，首次 GitHub Runner 结果待确认 |
-| 干净安装与打包验证 | ✅ 本地通过 |
-| 浏览器 E2E（Playwright/Chromium） | ✅ 8/8 通过 |
-| PTY 创建、执行、增量读取 | ✅ 通过 |
-| 多会话隔离与输出上限 | ✅ 通过 |
-| 便携 MCP 核心契约 smoke | ✅ 通过 |
-| Qoder / Claude Code / DSH 协议适配 | ✅ 已提供可选参考适配器 |
-| 真实 Agent E2E（需 runtime + 凭据） | 🟡 可选；跳过不阻断发布 |
-| MCP 工具与 HTML 资源加载 | ✅ 通过 |
-| ZCode 实际安装与右侧面板 | ✅ 已验证 |
-| 面板重连后的会话持久性 | ✅ 已验证 |
-| Windows x64 + PowerShell 7.6.10 | ✅ 已测试 |
-| macOS | 🟡 已打包，未实测 |
-| Linux | 🟠 需要重新构建 node-pty |
+| Windows x64 + PowerShell 7 + ConPTY | 🟡 待重新验证 |
+| `package`：terminal-core / 插件 × Node 20/22/24（6 个 check） | 🟡 待重新验证 |
+| `verify-clean-install`（Windows） | 🟡 待重新验证 |
+| `adapter-e2e`（Windows） | 🟡 待重新验证 |
+| `browser-e2e`（Windows + Chromium） | 🟡 待重新验证 |
+| 真实 Agent E2E（需 runtime + 凭据） | 🟡 可选；跳过不记通过，也不是发布门禁 |
+| `main` required checks | 🟡 待核对远端配置；目标为上述 9 个 Windows check |
+| macOS / Linux | ⚪ 待开发（当前不支持） |
 
 ## ⚠️ 边界与安全
 
@@ -284,10 +301,12 @@ plugins/zcode-persistent-terminal/
 ### 会话与执行边界
 
 - 同一会话的写入、执行、缩放和关闭操作按调用顺序串行；不同会话仍可并行。
-- `terminal_run` 的 `quiet` 只表示输出暂时稳定，不代表命令已经完成；`timeout` 只停止等待，不会自动终止命令。默认 Shell 会返回 `exitCode/exitCodeKnown`，不支持的 Shell 明确返回未知。
-- Windows 默认使用 PowerShell 7，并明确拒绝 `powershell.exe` / Windows PowerShell 5.1。
-- PTY 只继承系统必要环境变量白名单，不默认继承 API Key、Token 等宿主变量；程序化接入可通过 `env` 显式追加。
-- 关闭会话会等待进程树清理：Windows 使用 `taskkill /T /F`，Unix 使用进程组 `SIGTERM`，超时后 `SIGKILL`。
+- `terminal_run` 的 `quiet` 只表示输出暂时稳定，不代表命令已经完成；`timeout` 只停止等待，不会自动终止命令。PowerShell 7 与受支持的 Windows 自定义 Shell 会返回 `exitCode/exitCodeKnown`，不支持的 Shell 明确返回未知。
+- 仅支持 Windows + ConPTY，默认使用 PowerShell 7，并明确拒绝 `powershell.exe` / Windows PowerShell 5.1；`--shell` 可用于 Git Bash、MSYS2、Cygwin 等 Windows 自定义 Shell。
+- `bash/sh/zsh` 退出码包装是 Windows 自定义 Shell 兼容能力，不扩展当前 Windows-only 支持范围。
+- PTY 只继承系统必要环境变量白名单，不默认继承 API Key、Token 等宿主变量；`HOME/USER/LOGNAME/SHELL/LANG/LANGUAGE/LC_ALL/LC_CTYPE/TMPDIR/DISPLAY/WAYLAND_DISPLAY/SSH_AUTH_SOCK` 等键为 Windows 自定义 Shell 与 SSH agent 保留，程序化接入可通过 `env` 显式追加。
+- 非 Windows 启动会在 MCP 工具注册前以 stderr 和退出码 1 报告 `unsupported_platform`，不会进入已连接客户端的 `structuredContent` 错误包装。
+- 关闭会话会等待 Windows 进程树清理：枚举后代进程并使用 `taskkill /T /F`，保留宽限期和 `pty.kill` 兜底。清理为尽力而为；若 Shell 先退出而后代仍存活，当前实现可能遗漏，集成方需监控遗留进程。
 
 ### 安全提醒
 
